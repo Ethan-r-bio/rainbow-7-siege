@@ -31,6 +31,8 @@ export class RemoteActor implements Actor {
   private droneMesh: THREE.Object3D | null = null;
   private droneCollider: RAPIER.Collider | null = null;
   private buf: (ActorSnapshot & { rt: number })[] = [];
+  /** highest sender timestamp seen: drops duplicate/out-of-order packets so the buffer stays time-ordered */
+  private lastT = -Infinity;
   private collider: RAPIER.Collider;
   private shield: RAPIER.Collider | null = null;
   shieldExtended = false;
@@ -58,6 +60,8 @@ export class RemoteActor implements Actor {
   hitboxes(): Hitboxes { return computeHitboxes(this.pos, this.yaw, this.stance, this.lean, this.inverted); }
 
   push(s: ActorSnapshot) {
+    if (!Number.isFinite(s.t) || s.t <= this.lastT) return;
+    this.lastT = s.t;
     const now = performance.now();
     // sender clock → local clock offset (smoothed)
     const off = now - s.t;

@@ -43,16 +43,16 @@ export type OperatorId = AttackerId | DefenderId | 'terrorist' | 'recruit' | 'ho
 export const PVP_TIMINGS = { prepMs: 45_000, actionMs: 180_000, roundEndMs: 7_000, winsToMatch: 3 };
 export const MAX_ROOM_MEMBERS = 10;
 
-/** Room codes look like `R6-8492`: prefix + 4 digits = 6 significant characters. */
-export const ROOM_CODE_RE = /^R6-\d{4}$/;
+/** Room codes look like `R6-123456`: prefix + 4–6 digits (4-digit codes from older links still work). */
+export const ROOM_CODE_RE = /^R6-\d{4,6}$/;
 export function normalizeRoomCode(input: string): string | null {
   const s = input.trim().toUpperCase().replace(/\s+/g, '');
   const digits = s.replace(/^R6-?/, '');
-  if (!/^\d{4}$/.test(digits)) return null;
+  if (!/^\d{4,6}$/.test(digits)) return null;
   return `R6-${digits}`;
 }
 export function randomRoomCode(rand: () => number = Math.random): string {
-  return `R6-${String(Math.floor(rand() * 10000)).padStart(4, '0')}`;
+  return `R6-${String(Math.floor(rand() * 1_000_000)).padStart(6, '0')}`;
 }
 export function sanitizeNickname(input: string): string {
   return input.replace(/[^\p{L}\p{N}_\-. ]/gu, '').trim().slice(0, 16) || 'Recruit';

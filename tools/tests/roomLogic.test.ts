@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomLogic, type RoomIO } from '../../shared/roomLogic.ts';
-import { normalizeRoomCode, PROTOCOL_VERSION, PVP_TIMINGS, RESUME_GRACE_MS } from '../../shared/constants.ts';
-import type { ServerMessage } from '../../shared/protocol.ts';
+import { normalizeRoomCode, randomRoomCode, PROTOCOL_VERSION, PVP_TIMINGS, RESUME_GRACE_MS } from '../../shared/constants.ts';
+import type { ActorSnapshot, ServerMessage } from '../../shared/protocol.ts';
 
 function harness() {
   let now = 1_000_000;
@@ -39,7 +39,11 @@ test('room codes normalise to R6-0000', () => {
   assert.equal(normalizeRoomCode('r6-8492'), 'R6-8492');
   assert.equal(normalizeRoomCode(' 8492 '), 'R6-8492');
   assert.equal(normalizeRoomCode('R68492'), 'R6-8492');
+  assert.equal(normalizeRoomCode('R6-12345'), 'R6-12345');
+  assert.equal(normalizeRoomCode('R6-123456'), 'R6-123456');
   assert.equal(normalizeRoomCode('R6-84'), null);
+  assert.equal(normalizeRoomCode('R6-1234567'), null);
+  assert.match(randomRoomCode(() => 0.999999), /^R6-\d{6}$/);
 });
 
 test('join balances squads, dedupes nicknames, agents are owned by their connection', () => {
@@ -133,10 +137,10 @@ test('reconnect: a dropped client resumes its seat with its token and only gets 
   const token = welcome.type === 'welcome' ? welcome.resume! : '';
   h.room.onMessage('a', { type: 'add_agent', nickname: 'Bot' });
   h.room.onMessage('a', { type: 'start_match' });
-  h.room.onMessage('b', { type: 'event', ev: { t: 'cells', panel: 1, cells: [1], dmg: [9] } as never });
+  h.room.onMessage('b', { type: 'event', ev: { t: 'cells', panel: 1, cells: [1], dmg: 9 } as never });
   h.drop('a');
   // while a is away, more destruction happens
-  h.room.onMessage('b', { type: 'event', ev: { t: 'cells', panel: 2, cells: [2], dmg: [9] } as never });
+  h.room.onMessage('b', { type: 'event', ev: { t: 'cells', panel: 2, cells: [2], dmg: 9 } as never });
   h.advance(RESUME_GRACE_MS - 1000);
   // a wrong token is a fresh join, not a takeover
   h.connect('x');
@@ -157,4 +161,35 @@ test('reconnect: a dropped client resumes its seat with its token and only gets 
   // the stale socket closing later must not evict the resumed seat
   h.room.onDisconnect('a');
   assert.ok(h.room.state.members.some((m) => m.id === 'a' && !m.away));
+});
+
+const snap = (id: string): ActorSnapshot => ({
+  id, t: 1, p: [0, 0, 0], v: [0, 0, 0], yaw: 0, pitch: 0, st: 0, lean: 0, w: 0, hp: 100, alive: true, ads: false,
+});
+
+test('the trust boundary drops foreign snapshots, malformed events, invalid loadouts and floods', () => {
+  const h = harness();
+  h.join('a', 'Alpha');
+  h.join('b', 'Bravo');
+
+  h.inbox.get('b')!.length = 0;
+  h.room.onMessage('a', { type: 'relay', snaps: [snap('b')] });
+  assert.equal(h.inbox.get('b')!.length, 0, 'a client cannot move another player');
+  h.room.onMessage('a', { type: 'relay', snaps: [snap('a')] });
+  assert.equal(h.inbox.get('b')!.length, 1, 'own snapshots are relayed');
+
+  h.inbox.get('b')!.length = 0;
+  h.room.onMessage('a', { type: 'event', ev: { t: 'cells', panel: 1, cells: Array.from({ length: 5000 }, (_, i) => i), dmg: 1 } });
+  h.room.onMessage('a', { type: 'event', ev: { t: 'cells', panel: 1, cells: [1, 2], dmg: 'lots' } as never });
+  assert.equal(h.inbox.get('b')!.length, 0, 'oversized / malformed events are not logged or forwarded');
+  h.room.onMessage('a', { type: 'event', ev: { t: 'cells', panel: 1, cells: [1, 2], dmg: 1 } });
+  assert.equal(h.inbox.get('b')!.length, 1);
+
+  h.advance(1000);
+  h.inbox.get('b')!.length = 0;
+  for (let i = 0; i < 100; i++) h.room.onMessage('a', { type: 'relay', snaps: [snap('a')] });
+  assert.equal(h.inbox.get('b')!.length, 90, 'bursts above the per-second cap are dropped');
+
+  h.room.onMessage('a', { type: 'loadout', actor: 'a', operator: 'nope' as never, spawn: 'moon' as never });
+  assert.equal(h.room.state.members.find((m) => m.id === 'a')!.operator, 'sledge');
 });

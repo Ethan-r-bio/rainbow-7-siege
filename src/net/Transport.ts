@@ -1,8 +1,12 @@
-import type { ClientMessage, ServerMessage } from '../../shared/protocol.ts';
+import type { ActorSnapshot, ClientMessage, FastEvent, ServerMessage } from '../../shared/protocol.ts';
 import { RoomLogic } from '../../shared/roomLogic.ts';
 
 export interface Transport {
   send(msg: ClientMessage): void;
+  /** transports with their own peer mesh send snapshots directly instead of relaying through the room */
+  sendSnapshots?(snaps: ActorSnapshot[], fast?: FastEvent[]): void;
+  /** diagnostics: how each peer's snapshots travel, when the transport owns the mesh */
+  peerPaths?(): { id: string; path: 'webrtc' | 'ws-relay' }[];
   close(): void;
   onMessage: (msg: ServerMessage) => void;
   onClose: (reason: string) => void;

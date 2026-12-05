@@ -136,7 +136,7 @@ export class RoomClient {
         this.onState(m.state);
         break;
       case 'rtc':
-        void this.onSignal(m.from, m.data);
+        if (this.t.kind !== 'trystero') void this.onSignal(m.from, m.data);
         break;
       case 'relay':
         this.onSnapshots(m.from, m.snaps);
@@ -165,7 +165,8 @@ export class RoomClient {
   }
 
   private syncPeers() {
-    if (typeof RTCPeerConnection === 'undefined') return;
+    // Trystero already maintains the mesh; a second RTCPeerConnection set would just add failed STUN connections
+    if (this.t.kind === 'trystero' || typeof RTCPeerConnection === 'undefined') return;
     const want = new Set(this.connIds());
     for (const [id, p] of this.peers) if (!want.has(id)) { p.pc.close(); this.peers.delete(id); }
     for (const id of want) {
@@ -252,6 +253,7 @@ export class RoomClient {
   sendFast(snaps: ActorSnapshot[], events: GameEvent[] = []) {
     if (!snaps.length && !events.length) return;
     const fast: FastEvent[] = events.map((ev) => ({ n: ++this.fastSeq, ev }));
+    if (this.t.kind === 'trystero') { this.t.sendSnapshots?.(snaps, fast.length ? fast : undefined); return; }
     const data = JSON.stringify({ s: snaps, f: fast });
     let needRelay = false;
     for (const id of this.connIds()) {
@@ -266,7 +268,7 @@ export class RoomClient {
   sendSnapshots(snaps: ActorSnapshot[]) { this.sendFast(snaps); }
 
   peerPaths(): { id: string; path: 'webrtc' | 'ws-relay' }[] {
-    return this.connIds().map((id) => ({ id, path: this.peers.get(id)?.open ? 'webrtc' : 'ws-relay' }));
+    return this.t.peerPaths?.() ?? this.connIds().map((id) => ({ id, path: this.peers.get(id)?.open ? 'webrtc' : 'ws-relay' }));
   }
 
   close() {

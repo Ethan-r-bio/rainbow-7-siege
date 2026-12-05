@@ -26,6 +26,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Unit tests
+        run: npm test
       - name: Build (Trystero transport, relative base for the /repo/ subpath)
         run: npm run build
         env:

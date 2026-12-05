@@ -685,7 +685,11 @@ export class Game {
     room.onSnapshots = (from, snaps) => this.onSnapshots(from, snaps);
     room.onEvent = (from, ev) => this.applyEvent(from, ev);
     room.onError = (m) => this.onToast(t('net.error', m));
-    room.onClosed = (m) => { if (this.room === room) this.onToast(t('net.disconnected', m)); };
+    room.onClosed = (m) => {
+      if (this.room !== room) return;
+      this.onToast(t('net.disconnected', m));
+      this.quitToMenu();
+    };
     return new Promise((resolve) => {
       const t = setTimeout(() => resolve(room.selfId || 'pending'), 15000);
       const prev = room.onWelcome;

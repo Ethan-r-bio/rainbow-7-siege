@@ -1,10 +1,14 @@
 import { joinRoom, type MessageAction, type Room } from 'trystero';
-import type { ClientMessage, ServerMessage } from '../../shared/protocol.ts';
+import type { ActorSnapshot, ClientMessage, FastEvent, ServerMessage } from '../../shared/protocol.ts';
 import { RoomLogic, type RoomIO } from '../../shared/roomLogic.ts';
 import type { Transport } from './Transport.ts';
 
 /** Trystero app namespace: rooms are `appId + roomId`, so other apps can't collide. */
 const APP_ID = 'r6s-temu';
+/** host pushes room state this often; a guest that hears nothing for HOST_STALE_MS ends the room */
+const HOST_HEARTBEAT_MS = 2000;
+const HOST_STALE_MS = 15000;
+const JOIN_TIMEOUT_MS = 20000;
 
 /**
  * Serverless transport for a static build (GitHub Pages).
@@ -26,18 +30,35 @@ export class TrysteroTransport implements Transport {
   private toPeers: MessageAction<ServerMessage>;
   private logic: RoomLogic | null = null;
   private selfPeer = '';
+  /** the host's Trystero peer id (= its RoomState.hostId); guests target it instead of broadcasting */
+  private hostPeer = '';
   private pendingPeers = new Set<string>();
   private gotServer = false;
+  private lastServerHeard = 0;
   private closed = false;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private watchdog: ReturnType<typeof setInterval> | undefined;
+  private handshake: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private code: string, private isHost: boolean) {
-    this.room = joinRoom({ appId: APP_ID }, code);
+  /** `room` is a test seam; production joins over the public relays. */
+  constructor(private code: string, private isHost: boolean, room?: Room) {
+    this.room = room ?? joinRoom({ appId: APP_ID }, code);
     // makeAction's conditional generic rejects our discriminated unions; the namespace is still type-checked
     const makeAction = this.room.makeAction as unknown as <T>(ns: string) => MessageAction<T>;
     this.toHost = makeAction<ClientMessage>('c2s');
     this.toPeers = makeAction<ServerMessage>('s2c');
 
-    this.toPeers.onMessage((msg) => { this.gotServer = true; this.onMessage(msg); });
+    this.toPeers.onMessage((msg, ctx) => {
+      // peer snapshots travel directly over Trystero's mesh and may come from anyone
+      if (msg.type === 'relay') { this.onMessage(msg); return; }
+      // room state/events are only authoritative from the host
+      if (this.isHost || (this.hostPeer && ctx.peerId !== this.hostPeer)) return;
+      if (!this.hostPeer) this.hostPeer = ctx.peerId;
+      this.gotServer = true;
+      this.lastServerHeard = Date.now();
+      clearTimeout(this.handshake);
+      this.onMessage(msg);
+    });
     this.toHost.onMessage((msg, ctx) => {
       if (!this.logic) return;
       this.logic.onConnect(ctx.peerId);
@@ -49,31 +70,49 @@ export class TrysteroTransport implements Transport {
       else this.pendingPeers.add(ctx.peerId);
     }, { replay: true });
     this.room.onPeerLeave((ctx) => {
+      if (!this.isHost && ctx.peerId === this.hostPeer) { this.fail('the host left the room'); return; }
       this.pendingPeers.delete(ctx.peerId);
       this.logic?.onDisconnect(ctx.peerId);
     });
     this.room.onError((e) => this.fail(e.message || 'trystero: relay connection failed'));
-    // no host yet: the room code exists on relays but nobody is running RoomLogic
-    if (!this.isHost) window.setTimeout(() => {
-      if (!this.gotServer) this.fail('no host answered yet — check the code and press Join again');
-    }, 20000);
+    if (!this.isHost) {
+      // a frozen/backgrounded host tab stops answering too, not only a clean close
+      this.watchdog = setInterval(() => {
+        if (this.gotServer && Date.now() - this.lastServerHeard > HOST_STALE_MS) this.fail('the host stopped responding');
+      }, HOST_HEARTBEAT_MS);
+      this.handshake = setTimeout(() => {
+        if (!this.gotServer) this.fail('no host answered yet — check the code and press Join again');
+      }, JOIN_TIMEOUT_MS);
+    }
     void this.start();
   }
 
   private fail(reason: string) {
     if (this.closed) return;
     this.closed = true;
+    this.teardown();
     this.onClose(reason);
+  }
+
+  private teardown() {
+    clearTimeout(this.handshake);
+    clearInterval(this.watchdog);
+    clearInterval(this.heartbeat);
+    this.handshake = this.watchdog = this.heartbeat = undefined;
+    void this.room.leave().catch(() => {});
   }
 
   private async start() {
     const self = await this.room.getSelf();
+    if (this.closed) return;
     this.selfPeer = self.peerId;
     if (this.isHost) {
       this.logic = new RoomLogic(this.code, this.io());
       this.logic.onConnect(this.selfPeer);
       for (const id of this.pendingPeers) this.logic.onConnect(id);
       this.pendingPeers.clear();
+      this.hostPeer = this.selfPeer;
+      this.heartbeat = setInterval(() => this.logic?.heartbeat(), HOST_HEARTBEAT_MS);
     }
     this.onOpen();
   }
@@ -82,28 +121,42 @@ export class TrysteroTransport implements Transport {
     return {
       send: (conn, msg) => {
         if (conn === this.selfPeer) this.onMessage(msg);
-        else void this.toPeers.send(msg, { target: conn });
+        else void this.toPeers.send(msg, { target: conn }).catch(() => {});
       },
       broadcast: (msg, except) => {
         if (except !== this.selfPeer) this.onMessage(msg);
         for (const id of Object.keys(this.room.getPeers())) {
-          if (id !== except) void this.toPeers.send(msg, { target: id });
+          if (id !== except) void this.toPeers.send(msg, { target: id }).catch(() => {});
         }
       },
       now: () => Date.now(),
-      setTimer: (ms, fn) => window.setTimeout(fn, ms),
-      clearTimer: (h) => window.clearTimeout(h as number),
+      setTimer: (ms, fn) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
       random: () => Math.random(),
     };
   }
 
   send(msg: ClientMessage) {
-    if (this.isHost) this.logic?.onMessage(this.selfPeer, msg);
-    else void this.toHost.send(msg);
+    if (this.isHost) { this.logic?.onMessage(this.selfPeer, msg); return; }
+    // before the first state arrives the host's peer id is unknown: broadcast once (only the host acts on c2s)
+    const target = this.hostPeer ? { target: this.hostPeer } : undefined;
+    void this.toHost.send(msg, target).catch(() => {});
+  }
+
+  /** 20 Hz actor snapshots straight over Trystero's own mesh (no host relay, no second RTCPeerConnection). */
+  sendSnapshots(snaps: ActorSnapshot[], fast?: FastEvent[]) {
+    if (!this.selfPeer) return;
+    const msg: ServerMessage = { type: 'relay', from: this.selfPeer, snaps, fast };
+    for (const id of Object.keys(this.room.getPeers())) void this.toPeers.send(msg, { target: id }).catch(() => {});
+  }
+
+  peerPaths(): { id: string; path: 'webrtc' | 'ws-relay' }[] {
+    return Object.keys(this.room.getPeers()).map((id) => ({ id, path: 'webrtc' as const }));
   }
 
   close() {
+    if (this.closed) return;
     this.closed = true;
-    void this.room.leave().catch(() => {});
+    this.teardown();
   }
 }

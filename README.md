@@ -1,3 +1,6 @@
+Fork from: https://github.com/Toddoward/lowbudget-r6s
+Turned into a website using Github Pages.
+
 <div align="center">
 
 [![English](https://img.shields.io/badge/lang-English-2b6cb0?style=for-the-badge)](README.md)

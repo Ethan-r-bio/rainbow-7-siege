@@ -28,7 +28,7 @@ const D: Record<string, Entry> = {
   'menu.controlsSub': { ko: '키 확인 · 키 바꾸기', en: 'View & rebind keys' },
   'menu.localAgents': { ko: '로컬 WebMCP 에이전트 팀원', en: 'Local WebMCP agent teammates' },
   'menu.agentGuide': { ko: 'AI 에이전트 접속 가이드 (WebMCP)', en: 'AI agent guide (WebMCP)' },
-  'menu.badCode': { ko: '방 코드를 입력하세요 (예: R6-8492)', en: 'Enter a room code (e.g. R6-8492)' },
+  'menu.badCode': { ko: '방 코드를 입력하세요 (예: R6-123456)', en: 'Enter a room code (e.g. R6-123456)' },
   'set.crouchTap': { ko: '탭: 앉기 토글 · 길게: 엎드리기', en: 'Tap: toggle · hold: prone' },
   'set.noModifiers': { ko: 'Ctrl/Alt/⌘ 키는 브라우저 단축키와 겹쳐서 쓸 수 없습니다', en: 'Ctrl/Alt/⌘ clash with browser shortcuts and can’t be bound' },
   'help.close': { ko: '[{0}] 닫기', en: '[{0}] close' },
