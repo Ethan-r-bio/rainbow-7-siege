@@ -63,6 +63,13 @@ export class Input {
       this.press(`Mouse${e.button}`);
     }, true);
     window.addEventListener('mouseup', (e) => this.release(`Mouse${e.button}`), true);
+    // Chorded buttons (RMB held → LMB, etc.) do not fire a second mousedown/pointerdown:
+    // the spec only fires pointerdown on the first button. A pointermove *is* fired on
+    // every button-state change, so reconcile all buttons from its `buttons` bitmask.
+    window.addEventListener('pointermove', (e) => {
+      if (!this.locked) return;
+      this.syncButtons(e.buttons);
+    }, true);
     // a right-click that never reaches the canvas must still not steal pointer lock mid-fight
     window.addEventListener('contextmenu', (e) => { if (this.capturing || this.locked) e.preventDefault(); }, true);
     el.addEventListener('auxclick', (e) => e.preventDefault());
@@ -71,6 +78,7 @@ export class Input {
       if (!this.locked) return;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
+      this.syncButtons(e.buttons);
     });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.el;
@@ -90,6 +98,16 @@ export class Input {
   private release(code: string) {
     if (this.keys.has(code)) this.released.add(code);
     this.keys.delete(code);
+  }
+
+  /** reconcile the mouse buttons from a PointerEvent.buttons bitmask (chorded presses) */
+  private syncButtons(buttons: number) {
+    // bits: 1 left · 2 right · 4 middle · 8 back · 16 forward → DOM button codes
+    const codes = ['Mouse0', 'Mouse2', 'Mouse1', 'Mouse3', 'Mouse4'];
+    for (let i = 0; i < codes.length; i++) {
+      if (buttons & (1 << i)) this.press(codes[i]);
+      else this.release(codes[i]);
+    }
   }
 
   lock() {

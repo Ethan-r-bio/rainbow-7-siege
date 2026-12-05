@@ -7,3 +7,4 @@ tools/cli-anything/build
 *.blend1
 .DS_Store
 dist-qa
+AGENTS.md
