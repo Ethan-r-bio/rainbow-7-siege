@@ -1,0 +1,85 @@
+name: Build · Test · Deploy (Cloudflare Workers DO + Pages)
+
+# main    → production build (QA/debug tools compiled out) → r6s-temu.pages.dev
+# develop → QA build (VITE_QA=1: local agent slots, same-browser rooms, X-ray, overlay) → develop.r6s-temu.pages.dev
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  PAGES_PROJECT: r6s-temu
+
+jobs:
+  build:
+    name: Typecheck · unit tests · build · browser e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Typecheck (client + worker) and build for this branch
+        run: npm run build
+        env:
+          VITE_QA: ${{ github.ref_name == 'develop' && '1' || '' }}
+      - name: Unit tests (room logic, destruction, hitboxes, spread)
+        run: npm test
+      - name: QA build for the browser suites (they use same-browser rooms + QA hooks)
+        run: VITE_QA=1 npx vite build --outDir dist-qa
+      - name: Browser e2e + UX scenarios (SwiftShader WebGL)
+        run: |
+          npx playwright install --with-deps chromium
+          # local Durable Object (workerd) for the online reconnect scenario; vite preview proxies /api to it
+          WRANGLER_SEND_METRICS=false npx wrangler dev -c worker/wrangler.toml --port 8787 > wrangler.log 2>&1 &
+          npx vite preview --outDir dist-qa --port 4173 --strictPort &
+          for i in $(seq 1 30); do curl -sf http://localhost:4173 >/dev/null && break; sleep 1; done
+          for i in $(seq 1 60); do curl -sf http://localhost:4173/api/health >/dev/null && export E2E_ONLINE=1 && break; sleep 1; done
+          [ "$E2E_ONLINE" = 1 ] || { echo "::warning::local worker did not start — skipping the online scenario"; tail -20 wrangler.log; }
+          npm run test:e2e
+          npm run test:scenarios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  deploy:
+    name: Deploy Worker (Durable Object) → Pages
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Skip notice (no Cloudflare credentials)
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set — build verified, deploy skipped."
+      - name: Deploy matchmaking Worker + RoomDO Durable Object (main only; develop previews share it)
+        if: env.CLOUDFLARE_API_TOKEN != '' && github.ref_name != 'develop'
+        run: npx wrangler deploy -c worker/wrangler.toml
+      - name: Ensure Pages project exists
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npx wrangler pages project create "$PAGES_PROJECT" --production-branch main || true
+      - name: Deploy Pages (static build + Functions bound to the DO)
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npx wrangler pages deploy dist --project-name "$PAGES_PROJECT" --branch "${GITHUB_REF_NAME}" --commit-dirty=true
