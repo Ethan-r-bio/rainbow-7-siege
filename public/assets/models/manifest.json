@@ -9,10 +9,10 @@
    "bytes": 13468
   },
   "drone": {
-   "file": "drone.glb",
+   "file": "drone_forma.glb",
    "category": "gadget",
-   "parts": 5,
-   "bytes": 16552
+   "parts": 20,
+   "bytes": 42620
   },
   "g_ads": {
    "file": "g_ads.glb",

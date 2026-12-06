@@ -1,0 +1,51 @@
+# Drone model for src/game/Gadgets.ts `droneSpec()`.
+#   npx -y forma-3d eval --strict --scene --out drone_forma.glb --render drone.png drone.forma
+# Metres, Z up, +Y forward (the game's -Z). Body centre z = 0.09 because
+# Gadgets.ts:425 shifts every part down by DRONE_R + 0.005, which puts the
+# ball's centre inside the body. Exported with --scene: one glTF node per part.
+# Linear RGB to match PAL.darkMetal (#2b2e33).
+# (Forma rejects a UTF-8 BOM and only understands '#' comments.)
+
+dark = (0.027, 0.031, 0.037)
+rim = (0.055, 0.060, 0.070)
+ledred = (0.90, 0.045, 0.030)
+
+# ---- hull + arms (two crossing booms)
+body = box(0.140, 0.104, 0.050) | move(0, 0, 0.092) | bevel(all, 0.012, 1)
+       | mat("shell", color=dark, metallic=0.18, roughness=0.62)
+boom_a = box(0.300, 0.021, 0.009) | rot(0, 0, 45) | move(0, 0, 0.098)
+       | bevel(all, 0.004, 1) | mat("shell", color=dark, metallic=0.18, roughness=0.62)
+boom_b = box(0.300, 0.021, 0.009) | rot(0, 0, -45) | move(0, 0, 0.098)
+       | bevel(all, 0.004, 1) | mat("shell", color=dark, metallic=0.18, roughness=0.62)
+
+# ---- motor hubs + rotors at the boom tips
+hub_aa = cyl(0.020, 0.030, 14) | move(-0.106, -0.106, 0.101) | mat("motor", color=rim, metallic=0.55, roughness=0.35)
+hub_ab = cyl(0.020, 0.030, 14) | move( 0.106, -0.106, 0.101) | mat("motor", color=rim, metallic=0.55, roughness=0.35)
+hub_ba = cyl(0.020, 0.030, 14) | move(-0.106,  0.106, 0.101) | mat("motor", color=rim, metallic=0.55, roughness=0.35)
+hub_bb = cyl(0.020, 0.030, 14) | move( 0.106,  0.106, 0.101) | mat("motor", color=rim, metallic=0.55, roughness=0.35)
+
+blade = box(0.086, 0.017, 0.0022) | move(0.044, 0, 0)
+disc = blade | add(blade | rot(0, 0, 180))
+rot_aa = disc | rot(0, 0, 12) | move(-0.106, -0.106, 0.119) | mat("rotor", color=(0.012, 0.013, 0.015), roughness=0.9)
+rot_ab = disc | rot(0, 0, -14) | move( 0.106, -0.106, 0.119) | mat("rotor", color=(0.012, 0.013, 0.015), roughness=0.9)
+rot_ba = disc | rot(0, 0, 26) | move(-0.106,  0.106, 0.119) | mat("rotor", color=(0.012, 0.013, 0.015), roughness=0.9)
+rot_bb = disc | rot(0, 0, -8) | move( 0.106,  0.106, 0.119) | mat("rotor", color=(0.012, 0.013, 0.015), roughness=0.9)
+
+# ---- landing gear (one U-shaped skid per side: rail + two legs)
+skid_l = box(0.010, 0.096, 0.007) | move(-0.046, 0, 0.049) | bevel(all, 0.002, 1)
+       | mat("gear", color=(0.015, 0.017, 0.020), metallic=0.1, roughness=0.8)
+skid_r = box(0.010, 0.096, 0.007) | move( 0.046, 0, 0.049) | bevel(all, 0.002, 1)
+       | mat("gear", color=(0.015, 0.017, 0.020), metallic=0.1, roughness=0.8)
+leg_lf = box(0.007, 0.007, 0.026) | move(-0.046,  0.034, 0.062) | mat("gear", color=(0.015, 0.017, 0.020), metallic=0.1, roughness=0.8)
+leg_lb = box(0.007, 0.007, 0.026) | move(-0.046, -0.034, 0.062) | mat("gear", color=(0.015, 0.017, 0.020), metallic=0.1, roughness=0.8)
+leg_rf = box(0.007, 0.007, 0.026) | move( 0.046,  0.034, 0.062) | mat("gear", color=(0.015, 0.017, 0.020), metallic=0.1, roughness=0.8)
+leg_rb = box(0.007, 0.007, 0.026) | move( 0.046, -0.034, 0.062) | mat("gear", color=(0.015, 0.017, 0.020), metallic=0.1, roughness=0.8)
+
+# ---- forward gimbal camera + status LED
+dome = sphere(0.018) | move(0, 0.052, 0.084) | mat("gimbal", color=(0.020, 0.022, 0.026), metallic=0.2, roughness=0.45)
+lens = cyl(0.0085, 0.013, 18) | rot(90, 0, 0) | move(0, 0.064, 0.084) | mat("lens", color=(0.004, 0.010, 0.016), metallic=0.4, roughness=0.12)
+led = box(0.018, 0.007, 0.004) | move(0, -0.050, 0.118) | mat("led", color=ledred, emissive=ledred, roughness=0.4)
+
+# helpers merged into the rotors above; not model parts
+del("blade")
+del("disc")
