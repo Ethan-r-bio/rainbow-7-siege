@@ -10,9 +10,10 @@ const HOST_HEARTBEAT_MS = 2000;
 const HOST_STALE_MS = 15000;
 const JOIN_TIMEOUT_MS = 20000;
 
-const TURN_URLS = (import.meta.env.VITE_TURN_URLS as string | undefined)?.split(',')??[];
-const TURN_USERNAME = import.meta.env.VITE_TURN_USERNAME as string | undefined;
-const TURN_PASSWORD = import.meta.env.VITE_TURN_PASSWORD as string | undefined;
+const env = (typeof import.meta !== 'undefined' && import.meta.env) ?? {};
+const TURN_URLS = (env.VITE_TURN_URLS as string | undefined)?.split(',')??[];
+const TURN_USERNAME = env.VITE_TURN_USERNAME as string | undefined;
+const TURN_PASSWORD = env.VITE_TURN_PASSWORD as string | undefined;
 
 const turnConfig = TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIALS ? [{
   urls: TURN_URLS,
