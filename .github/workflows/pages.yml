@@ -41,11 +41,19 @@ jobs:
           VITE_TURN_PASSWORD: ${{ secrets.VITE_TURN_PASSWORD || vars.VITE_TURN_PASSWORD }}
       - name: Fail loudly rather than ship a silently STUN-only build to Pages
         # A PR/fork build without TURN is fine (it is not deployed); a push to main is not.
-        if: github.event_name != 'pull_request' && github.ref_name == 'main' && secrets.VITE_TURN_URLS == '' && vars.VITE_TURN_URLS == ''
+        # `secrets` is not a valid context in steps.if, so resolve the value into the
+        # shell via env: and test it there instead.
+        if: github.event_name != 'pull_request' && github.ref_name == 'main'
+        env:
+          VITE_TURN_URLS: ${{ secrets.VITE_TURN_URLS || vars.VITE_TURN_URLS }}
         run: |
-          echo "::error file .github/workflows/pages.yml::VITE_TURN_URLS is empty — this build is STUN-only and cannot connect on strict NATs (school wifi)."
-          echo "::error::Set VITE_TURN_URLS / VITE_TURN_USERNAME / VITE_TURN_PASSWORD under Settings > Secrets and variables > Actions. Secrets tab is best; Variables work too but are echoed in build logs."
-          exit 1
+          if [ -n "$VITE_TURN_URLS" ]; then
+            echo "TURN urls configured."
+          else
+            echo "::error file .github/workflows/pages.yml::VITE_TURN_URLS is empty — this build is STUN-only and cannot connect on strict NATs (school wifi)."
+            echo "::error::Set VITE_TURN_URLS / VITE_TURN_USERNAME / VITE_TURN_PASSWORD under Settings > Secrets and variables > Actions (Secrets tab is best — Variables are echoed in build logs)."
+            exit 1
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
