@@ -5,17 +5,24 @@ import type { Transport } from './Transport.ts';
 
 /** Trystero app namespace: rooms are `appId + roomId`, so other apps can't collide. */
 const APP_ID = 'r6s-temu';
+
 /** host pushes room state this often; a guest that hears nothing for HOST_STALE_MS ends the room */
 const HOST_HEARTBEAT_MS = 2000;
 const HOST_STALE_MS = 15000;
 const JOIN_TIMEOUT_MS = 20000;
 
-const env = (typeof import.meta !== 'undefined' && import.meta.env) ?? {};
-const TURN_URLS = (env.VITE_TURN_URLS as string | undefined)?.split(',')??[];
-const TURN_USERNAME = env.VITE_TURN_USERNAME as string | undefined;
-const TURN_PASSWORD = env.VITE_TURN_PASSWORD as string | undefined;
+/** TURN configuration from build-time env vars (injected by Vite) */
+// import.meta.env exists in Vite (browser/build) but not in Node.js test runner
+// Use type assertion to satisfy TypeScript for custom VITE_* vars
+const env = (typeof import.meta !== 'undefined' && import.meta.env) as
+  | { VITE_TURN_URLS?: string; VITE_TURN_USERNAME?: string; VITE_TURN_PASSWORD?: string }
+  | undefined;
 
-const turnConfig = TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIALS ? [{
+const TURN_URLS = env?.VITE_TURN_URLS?.split(',') ?? [];
+const TURN_USERNAME = env?.VITE_TURN_USERNAME;
+const TURN_CREDENTIAL = env?.VITE_TURN_PASSWORD;
+
+const turnConfig = TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIAL ? [{
   urls: TURN_URLS,
   username: TURN_USERNAME,
   credential: TURN_CREDENTIAL
@@ -53,12 +60,6 @@ export class TrysteroTransport implements Transport {
 
   /** `room` is a test seam; production joins over the public relays. */
   constructor(private code: string, private isHost: boolean, room?: Room) {
-    const turnConfig = TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIALS ? [{
-      urls: TURN_URLS,
-      username: TURN_USERNAME,
-      credential: TURN_CREDENTIAL
-    }] : undefined;
-
     this.room = room ?? joinRoom(
       {
         appId: APP_ID,
@@ -66,6 +67,7 @@ export class TrysteroTransport implements Transport {
       },
       code
     );
+
     // makeAction's conditional generic rejects our discriminated unions; the namespace is still type-checked
     const makeAction = this.room.makeAction as unknown as <T>(ns: string) => MessageAction<T>;
     this.toHost = makeAction<ClientMessage>('c2s');
@@ -73,7 +75,10 @@ export class TrysteroTransport implements Transport {
 
     this.toPeers.onMessage((msg, ctx) => {
       // peer snapshots travel directly over Trystero's mesh and may come from anyone
-      if (msg.type === 'relay') { this.onMessage(msg); return; }
+      if (msg.type === 'relay') {
+        this.onMessage(msg);
+        return;
+      }
       // room state/events are only authoritative from the host
       if (this.isHost || (this.hostPeer && ctx.peerId !== this.hostPeer)) return;
       if (!this.hostPeer) this.hostPeer = ctx.peerId;
@@ -82,31 +87,41 @@ export class TrysteroTransport implements Transport {
       clearTimeout(this.handshake);
       this.onMessage(msg);
     });
+
     this.toHost.onMessage((msg, ctx) => {
       if (!this.logic) return;
       this.logic.onConnect(ctx.peerId);
       this.logic.onMessage(ctx.peerId, msg);
     });
+
     this.room.onPeerJoin((ctx) => {
       if (!this.isHost) return;
       if (this.logic) this.logic.onConnect(ctx.peerId);
       else this.pendingPeers.add(ctx.peerId);
     }, { replay: true });
+
     this.room.onPeerLeave((ctx) => {
-      if (!this.isHost && ctx.peerId === this.hostPeer) { this.fail('the host left the room'); return; }
+      if (!this.isHost && ctx.peerId === this.hostPeer) {
+        this.fail('the host left the room');
+        return;
+      }
       this.pendingPeers.delete(ctx.peerId);
       this.logic?.onDisconnect(ctx.peerId);
     });
+
     this.room.onError((e) => this.fail(e.message || 'trystero: relay connection failed'));
+
     if (!this.isHost) {
       // a frozen/backgrounded host tab stops answering too, not only a clean close
       this.watchdog = setInterval(() => {
         if (this.gotServer && Date.now() - this.lastServerHeard > HOST_STALE_MS) this.fail('the host stopped responding');
       }, HOST_HEARTBEAT_MS);
+
       this.handshake = setTimeout(() => {
         if (!this.gotServer) this.fail('no host answered yet — check the code and press Join again');
       }, JOIN_TIMEOUT_MS);
     }
+
     void this.start();
   }
 
@@ -129,6 +144,7 @@ export class TrysteroTransport implements Transport {
     const self = await this.room.getSelf();
     if (this.closed) return;
     this.selfPeer = self.peerId;
+
     if (this.isHost) {
       this.logic = new RoomLogic(this.code, this.io());
       this.logic.onConnect(this.selfPeer);
@@ -137,6 +153,7 @@ export class TrysteroTransport implements Transport {
       this.hostPeer = this.selfPeer;
       this.heartbeat = setInterval(() => this.logic?.heartbeat(), HOST_HEARTBEAT_MS);
     }
+
     this.onOpen();
   }
 
@@ -160,7 +177,10 @@ export class TrysteroTransport implements Transport {
   }
 
   send(msg: ClientMessage) {
-    if (this.isHost) { this.logic?.onMessage(this.selfPeer, msg); return; }
+    if (this.isHost) {
+      this.logic?.onMessage(this.selfPeer, msg);
+      return;
+    }
     // before the first state arrives the host's peer id is unknown: broadcast once (only the host acts on c2s)
     const target = this.hostPeer ? { target: this.hostPeer } : undefined;
     void this.toHost.send(msg, target).catch(() => {});
