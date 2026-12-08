@@ -10,6 +10,16 @@ const HOST_HEARTBEAT_MS = 2000;
 const HOST_STALE_MS = 15000;
 const JOIN_TIMEOUT_MS = 20000;
 
+const TURN_URLS = (import.meta.env.VITE_TURN_URLS as string | undefined)?.split(',')??[];
+const TURN_USERNAME = import.meta.env.VITE_TURN_USERNAME as string | undefined;
+const TURN_PASSWORD = import.meta.env.VITE_TURN_PASSWORD as string | undefined;
+
+const turnConfig = TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIALS ? [{
+  urls: TURN_URLS,
+  username: TURN_USERNAME,
+  credential: TURN_CREDENTIAL
+}] : undefined;
+
 /**
  * Serverless transport for a static build (GitHub Pages).
  *
@@ -42,7 +52,19 @@ export class TrysteroTransport implements Transport {
 
   /** `room` is a test seam; production joins over the public relays. */
   constructor(private code: string, private isHost: boolean, room?: Room) {
-    this.room = room ?? joinRoom({ appId: APP_ID }, code);
+    const turnConfig = TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIALS ? [{
+      urls: TURN_URLS,
+      username: TURN_USERNAME,
+      credential: TURN_CREDENTIAL
+    }] : undefined;
+
+    this.room = room ?? joinRoom(
+      {
+        appId: APP_ID,
+        turnConfig
+      },
+      code
+    );
     // makeAction's conditional generic rejects our discriminated unions; the namespace is still type-checked
     const makeAction = this.room.makeAction as unknown as <T>(ns: string) => MessageAction<T>;
     this.toHost = makeAction<ClientMessage>('c2s');
