@@ -11,6 +11,7 @@ import type { Mission } from './game/Objectives.ts';
 import { applyDom, getLang, onLangChange, setKeyCapResolver, setLang, t, type Lang } from './ui/i18n.ts';
 import { ACTIONS, codeLabel, type Action } from './core/Keybinds.ts';
 import { QA } from './qa.ts';
+import { turnStatus } from './net/TrysteroTransport.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
@@ -20,6 +21,16 @@ document.body.classList.toggle('qa', QA);
 
 const game = new Game($<HTMLCanvasElement>('#game'));
 (window as unknown as { r6game: Game }).r6game = game;
+// debug hook: `r6net()` dumps the network path for a bug report (always available, not QA-gated).
+// Before a room is open it reports the build's TURN config, which is a build-time constant.
+(window as unknown as { r6net: () => import('./net/Transport.ts').NetDiagnostics | null }).r6net =
+  () => game.room?.diagnostics() ?? {
+    appId: '', build: import.meta.env.VITE_TRYSTERO ? 'trystero' : 'ws',
+    turn: turnStatus(), relays: [], self: { peerId: '', isHost: false }, peers: [], paths: [],
+    issues: [import.meta.env.VITE_TRYSTERO
+      ? 'no room open — join one first; a room is what exposes peers and ICE state'
+      : 'this build uses the WebSocket transport (a Worker/Durable Object room), so ICE/TURN is only the optional DataChannel fast path and a failure here degrades to the relay rather than disconnecting'],
+  };
 // dev server: a data file changed (the editor saved, or a hand edit) → reload with the new data
 if (import.meta.hot) import.meta.hot.on('r6:data', () => location.reload());
 // QA hook: shorten PvP phases for local-transport rooms hosted by this tab

@@ -1,7 +1,7 @@
-import { joinRoom, type MessageAction, type Room } from 'trystero';
+import { joinRoom, getRelaySockets, type MessageAction, type Room } from 'trystero';
 import type { ActorSnapshot, ClientMessage, FastEvent, ServerMessage } from '../../shared/protocol.ts';
 import { RoomLogic, type RoomIO } from '../../shared/roomLogic.ts';
-import type { Transport } from './Transport.ts';
+import type { NetDiagnostics, Transport } from './Transport.ts';
 
 /** Trystero app namespace: rooms are `appId + roomId`, so other apps can't collide. */
 const APP_ID = 'r6s-temu';
@@ -11,22 +11,46 @@ const HOST_HEARTBEAT_MS = 2000;
 const HOST_STALE_MS = 15000;
 const JOIN_TIMEOUT_MS = 20000;
 
-/** TURN configuration from build-time env vars (injected by Vite) */
+/**
+ * TURN configuration from build-time env vars (injected by Vite).
+ *
+ * The serverless build is published by .github/workflows/pages.yml; that workflow
+ * must set VITE_TURN_URLS / VITE_TURN_USERNAME / VITE_TURN_PASSWORD (a repo with no
+ * GitHub secrets, and no local .env, silently produces a STUN-only build that
+ * cannot traverse strict NATs: two peers behind such networks exchange SDP, gather
+ * no shared candidates and then disconnect).
+ *
+ * See docs/MULTIPLAYER.md for the values and where to get them.
+ */
 // import.meta.env exists in Vite (browser/build) but not in Node.js test runner
 // Use type assertion to satisfy TypeScript for custom VITE_* vars
 const env = (typeof import.meta !== 'undefined' && import.meta.env) as
   | { VITE_TURN_URLS?: string; VITE_TURN_USERNAME?: string; VITE_TURN_PASSWORD?: string }
   | undefined;
 
-const TURN_URLS = env?.VITE_TURN_URLS?.split(',') ?? [];
+const TURN_URLS = (env?.VITE_TURN_URLS?.split(',') ?? []).map((s) => s.trim()).filter(Boolean);
 const TURN_USERNAME = env?.VITE_TURN_USERNAME;
 const TURN_CREDENTIAL = env?.VITE_TURN_PASSWORD;
+/** Vite statically substitutes these, so nothing that reads them can be tree-shaken away. */
+const TURN_WIRED = typeof env !== 'undefined' && 'VITE_TURN_URLS' in env;
 
 const turnConfig = TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIAL ? [{
   urls: TURN_URLS,
   username: TURN_USERNAME,
   credential: TURN_CREDENTIAL
 }] : undefined;
+
+/** Non-credential view of turnConfig, safe to log. */
+const turnSummary = () => ({
+  configured: !!turnConfig,
+  servers: TURN_URLS
+});
+
+/**
+ * TURN config as compiled into this bundle — queryable before a room is open, since
+ * it is a build-time constant (window.r6net() uses it as the no-room fallback).
+ */
+export const turnStatus = () => turnSummary();
 
 /**
  * Serverless transport for a static build (GitHub Pages).
@@ -109,7 +133,15 @@ export class TrysteroTransport implements Transport {
       this.logic?.onDisconnect(ctx.peerId);
     });
 
-    this.room.onError((e) => this.fail(e.message || 'trystero: relay connection failed'));
+    this.room.onError((e) => {
+      // Trystero reports ICE/SDP failures here with `code: 'peer-connect-failed'` and
+      // `turnConfigured` — the single signal that separates "no TURN configured" from
+      // "TURN configured but the server is unreachable". Surface it, then fail.
+      const code = (e as unknown as { code?: string; turnConfigured?: boolean }).code;
+      const detail = [code === 'peer-connect-failed' ? `ice-failed (turn ${(e as unknown as { turnConfigured?: boolean }).turnConfigured ? 'configured' : 'not configured'})` : code].filter(Boolean).join('');
+      console.error('[turn] room error', e, { diag: this.safeDiag() });
+      this.fail(detail ? `${e.message || 'trystero error'} [${detail}]` : (e.message || 'trystero: relay connection failed'));
+    });
 
     if (!this.isHost) {
       // a frozen/backgrounded host tab stops answering too, not only a clean close
@@ -127,6 +159,7 @@ export class TrysteroTransport implements Transport {
 
   private fail(reason: string) {
     if (this.closed) return;
+    console.error('[turn] room ended:', reason, this.safeDiag());
     this.closed = true;
     this.teardown();
     this.onClose(reason);
@@ -195,6 +228,52 @@ export class TrysteroTransport implements Transport {
 
   peerPaths(): { id: string; path: 'webrtc' | 'ws-relay' }[] {
     return Object.keys(this.room.getPeers()).map((id) => ({ id, path: 'webrtc' as const }));
+  }
+
+  /** Full network snapshot; `RoomClient.diagnostics()` is the public entry point. */
+  diagnostics(): NetDiagnostics {
+    const peers = Object.entries(this.room.getPeers()).map(([id, p]) => ({
+      id,
+      isHost: id === this.hostPeer,
+      direct: p.direct ?? true,
+      state: p.connection?.connectionState,
+      ice: p.connection?.iceConnectionState,
+    }));
+    const issues: string[] = [];
+    if (!turnConfig) issues.push(
+      TURN_WIRED
+        ? 'TURN vars are set in the build but incomplete (need VITE_TURN_URLS, VITE_TURN_USERNAME and VITE_TURN_PASSWORD) — running STUN-only, strict NATs cannot connect'
+        : 'no TURN in this build (VITE_TURN_URLS unset) — running STUN-only, strict NATs cannot connect'
+    );
+    // A UDP-only TURN set cannot help the network class it exists for (one that blocks
+    // UDP); TURN over TCP/TLS is what gets through a stateful school firewall.
+    const isTcp = (u: string) => /^turns:/i.test(u) || /transport=tcp/i.test(u);
+    if (TURN_URLS.length && !TURN_URLS.some(isTcp)) issues.push('all TURN urls are UDP — a network that blocks UDP (typical for school/corporate wifi) needs a TURN url with `turns:` or `?transport=tcp`');
+    const open = peers.filter((p) => p.state === 'connected').length;
+    if (peers.length && !open) issues.push('peers found but none connected — ICE gathered no shared candidates (strict NAT, or UDP 3478 blocked)');
+
+    return {
+      appId: APP_ID,
+      build: 'trystero',
+      turn: turnSummary(),
+      relays: this.safeDiag(),
+      self: { peerId: this.selfPeer, isHost: this.isHost },
+      peers,
+      paths: peers.map(({ id }) => ({ id, path: 'webrtc' as const })),
+      issues,
+    };
+  }
+
+  /** Trystero's own relay sockets, as plain data. Never throws: diagnostics must be safe to call. */
+  private safeDiag(): { ready: boolean; url?: string; detail?: string }[] {
+    try {
+      const sockets = getRelaySockets() as unknown as Record<string, { readyState?: number; url?: string }>;
+      return Object.entries(sockets).map(([key, s]) => ({
+        ready: s?.readyState === 1,
+        url: s?.url || undefined,
+        detail: key,
+      }));
+    } catch (err) { return [{ ready: false, detail: String(err) }]; }
   }
 
   close() {

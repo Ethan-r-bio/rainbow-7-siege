@@ -77,3 +77,45 @@ test('closing clears the guest watchdog / join timers and leaves the room', asyn
   assert.equal(closed, 0, 'no stale join timeout after close');
   assert.equal(f.leaveCount(), 1);
 });
+
+test('diagnostics reports the build\'s TURN config and JSON-safe structure', async () => {
+  const f = fakeRoom('guest');
+  const tr = new TrysteroTransport('R6-1234', false, f.room);
+  await Promise.resolve();
+  f.peers.host = { userId: 'u', connection: { connectionState: 'connected', iceConnectionState: 'connected' }, direct: true, hops: 0, roles: [] };
+  const d = tr.diagnostics();
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), d, 'JSON-safe');
+  assert.equal(d.appId, 'r6s-temu');
+  assert.equal(d.build, 'trystero');
+  // the build under test may or may not have TURN creds; either way the shape is right
+  assert.equal(typeof d.turn.configured, 'boolean');
+  assert.ok(Array.isArray(d.turn.servers), 'servers is a list');
+  assert.equal(d.peers.find((p) => p.id === 'host')?.state, 'connected');
+  assert.equal(d.peers.find((p) => p.id === 'host')?.ice, 'connected');
+  assert.ok(Array.isArray(d.issues));
+  tr.close();
+});
+
+test('diagnostics flags a STUN-only build as the reason strict-NAT peers cannot connect', async () => {
+  const f = fakeRoom();
+  const tr = new TrysteroTransport('R6-1234', false, f.room);
+  const d = tr.diagnostics();
+  if (!d.turn.configured) {
+    assert.ok(d.issues.some((i) => /STUN-only|not configured/.test(i)), JSON.stringify(d.issues));
+  } else {
+    assert.deepEqual(d.issues, []);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), d);
+  tr.close();
+});
+
+test('diagnostics flags peers found but never connected as an ICE failure', async () => {
+  const f = fakeRoom();
+  const tr = new TrysteroTransport('R6-1234', false, f.room);
+  await Promise.resolve();
+  f.peers.host = { userId: 'u', connection: { connectionState: 'failed', iceConnectionState: 'failed' }, direct: false, hops: 1, roles: [] };
+  const d = tr.diagnostics();
+  assert.equal(d.peers.length, 1);
+  assert.ok(d.issues.some((i) => /none connected/.test(i)), JSON.stringify(d.issues));
+  tr.close();
+});

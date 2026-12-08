@@ -8,3 +8,4 @@ tools/cli-anything/build
 .DS_Store
 dist-qa
 AGENTS.md
+.env

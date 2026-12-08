@@ -29,9 +29,23 @@ jobs:
       - name: Unit tests
         run: npm test
       - name: Build (Trystero transport, relative base for the /repo/ subpath)
+        # VITE_* are inlined at build time: a build without TURN is a STUN-only build
+        # that cannot connect on strict NATs (school networks) — and it still *succeeds*,
+        # which is exactly how this bug shipped once already. Accept repository secrets
+        # OR variables, so either location works; secrets are preferred (masked in logs).
         run: npm run build
         env:
           VITE_TRYSTERO: '1'
+          VITE_TURN_URLS: ${{ secrets.VITE_TURN_URLS || vars.VITE_TURN_URLS }}
+          VITE_TURN_USERNAME: ${{ secrets.VITE_TURN_USERNAME || vars.VITE_TURN_USERNAME }}
+          VITE_TURN_PASSWORD: ${{ secrets.VITE_TURN_PASSWORD || vars.VITE_TURN_PASSWORD }}
+      - name: Fail loudly rather than ship a silently STUN-only build to Pages
+        # A PR/fork build without TURN is fine (it is not deployed); a push to main is not.
+        if: github.event_name != 'pull_request' && github.ref_name == 'main' && secrets.VITE_TURN_URLS == '' && vars.VITE_TURN_URLS == ''
+        run: |
+          echo "::error file .github/workflows/pages.yml::VITE_TURN_URLS is empty — this build is STUN-only and cannot connect on strict NATs (school wifi)."
+          echo "::error::Set VITE_TURN_URLS / VITE_TURN_USERNAME / VITE_TURN_PASSWORD under Settings > Secrets and variables > Actions. Secrets tab is best; Variables work too but are echoed in build logs."
+          exit 1
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

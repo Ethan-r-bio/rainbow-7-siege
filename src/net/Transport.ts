@@ -1,12 +1,34 @@
 import type { ActorSnapshot, ClientMessage, FastEvent, ServerMessage } from '../../shared/protocol.ts';
 import { RoomLogic } from '../../shared/roomLogic.ts';
 
+/**
+ * Snapshot of the network path, written verbatim into bug reports. Everything is
+ * a plain literal (no functions, no sockets) so it survives `JSON.stringify`.
+ */
+export interface NetDiagnostics {
+  appId: string;
+  build: 'trystero' | 'ws' | 'local';
+  turn: {
+    /** false means Trystero falls back to STUN-only hole punching, which blocked school networks require TURN to escape */
+    configured: boolean;
+    servers: string[];
+  };
+  /** signaling relays: what the transport tried to reach and what it got back */
+  relays: { ready: boolean; url?: string; detail?: string }[];
+  self: { peerId: string; isHost: boolean };
+  peers: { id: string; isHost: boolean; direct: boolean; state?: string; ice?: string }[];
+  paths: { id: string; path: 'webrtc' | 'ws-relay' }[];
+  issues: string[];
+}
+
 export interface Transport {
   send(msg: ClientMessage): void;
   /** transports with their own peer mesh send snapshots directly instead of relaying through the room */
   sendSnapshots?(snaps: ActorSnapshot[], fast?: FastEvent[]): void;
   /** diagnostics: how each peer's snapshots travel, when the transport owns the mesh */
   peerPaths?(): { id: string; path: 'webrtc' | 'ws-relay' }[];
+  /** diagnostics: one self-contained blob for bug reports (ICE config, relays, peers, paths) */
+  diagnostics?(): NetDiagnostics;
   close(): void;
   onMessage: (msg: ServerMessage) => void;
   onClose: (reason: string) => void;

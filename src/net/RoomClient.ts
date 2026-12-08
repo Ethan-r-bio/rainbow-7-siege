@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION } from '../../shared/constants.ts';
 import type { ActorSnapshot, ClientMessage, FastEvent, GameEvent, RoomState, RtcSignal, ServerMessage } from '../../shared/protocol.ts';
-import { LocalTransport, WsTransport, type Transport } from './Transport.ts';
+import { LocalTransport, WsTransport, type NetDiagnostics, type Transport } from './Transport.ts';
 import { TrysteroTransport } from './TrysteroTransport.ts';
 
 /** retry schedule after a dropped socket — sums to < RESUME_GRACE_MS (20 s) */
@@ -79,6 +79,9 @@ export class RoomClient {
   /** WS dropped: reconnect with the resume token inside the server's grace window */
   private dropped(reason: string) {
     if (this.closedByUser) return;
+    // the reason alone cannot separate "no TURN configured" from "TURN blocked" —
+    // print the full snapshot next to the error so the two are never confused
+    console.error('[room] disconnected:', reason, this.diagnostics());
     const old = this.t;
     old.onClose = () => {};
     old.onMessage = () => {};
@@ -269,6 +272,17 @@ export class RoomClient {
 
   peerPaths(): { id: string; path: 'webrtc' | 'ws-relay' }[] {
     return this.t.peerPaths?.() ?? this.connIds().map((id) => ({ id, path: this.peers.get(id)?.open ? 'webrtc' : 'ws-relay' }));
+  }
+
+  diagnostics(): NetDiagnostics {
+    return this.t.diagnostics?.() ?? {
+      appId: 'n/a', build: this.t.kind === 'trystero' ? 'trystero' : this.t.kind === 'local' ? 'local' : 'ws',
+      turn: { configured: ICE.some((s) => JSON.stringify(s.urls).includes('turn:')), servers: ICE.flatMap((s) => [...s.urls ?? []]) },
+      relays: [{ ready: true, url: this.wsUrl }],
+      self: { peerId: this.selfId, isHost: false },
+      peers: this.connIds().map((id) => ({ id, isHost: false, direct: this.peers.get(id)?.open ?? false, state: this.peers.get(id)?.open ? 'connected' : 'disconnected' })),
+      paths: [], issues: ['diagnostics not implemented for this transport'],
+    };
   }
 
   close() {
