@@ -381,7 +381,7 @@ export class Game {
   /** drone / CCTV feed: holding the reticle on an enemy identifies and spots them */
   private updateScan(dt: number) {
     const p = this.player;
-    const live = p?.alive && ((this.view === 'drone' && this.drone && !this.drone.data.jammed) || this.view === 'cam');
+    const live = p?.alive && ((this.view === 'drone' && this.drone && !this.drone.data.destroyed && !this.drone.data.jammed) || this.view === 'cam');
     if (!live) { this.scanner.reset(); return; }
     const [o, d] = this.viewRay();
     const id = this.scanner.update(this.world, p!.side, p!.id, o, d, dt);
@@ -1001,7 +1001,9 @@ export class Game {
     if (this.mode === 'th' && w.phase === 'prep' && enterPressed) this.phaseEnds = w.time;
     if (p && !p.alive && inp.jump) this.spectateIdx++;
     if (p) {
-      if (this.view === 'drone' && (!this.drone || this.drone.data.destroyed || this.drone.state === 'done')) {
+      // a destroyed drone parks the attacker on its frozen feed until the prep phase ends: they spawn in with the action phase
+      const droneLost = !!this.drone && (this.drone.data.destroyed || this.drone.state === 'done');
+      if (this.view === 'drone' && (!this.drone || droneLost) && !(w.phase === 'prep' && p.side === 'attack')) {
         this.view = 'body';
         this.hud.showBanner(t('hud.droneDestroyed'), '', 2);
       }
@@ -1234,7 +1236,9 @@ export class Game {
     let heading = headingDeg(s.yaw);
     if (inDrone && this.drone) {
       viewTitle = `${t('hud.drone')} · ${localizePlace(locationName(this.drone.pos))}`;
-      viewHelp = w.phase === 'prep' && p.side === 'attack' ? `${t('hud.dronePrepHelp')} · ${t('hud.droneHelp', cap('forward'), cap('left'), cap('back'), cap('right'), cap('vault'), cap('ping'), cap('observe'))}` : t('hud.droneHelp', cap('forward'), cap('left'), cap('back'), cap('right'), cap('vault'), cap('ping'), cap('observe'));
+      viewHelp = this.drone.data.destroyed || this.drone.state === 'done'
+        ? t('hud.droneLost')
+        : w.phase === 'prep' && p.side === 'attack' ? `${t('hud.dronePrepHelp')} · ${t('hud.droneHelp', cap('forward'), cap('left'), cap('back'), cap('right'), cap('vault'), cap('ping'), cap('observe'))}` : t('hud.droneHelp', cap('forward'), cap('left'), cap('back'), cap('right'), cap('vault'), cap('ping'), cap('observe'));
       location = viewTitle;
       heading = headingDeg(this.drone.data.yaw as number);
     } else if (inCam) {

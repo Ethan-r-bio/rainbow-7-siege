@@ -5,7 +5,7 @@ import { buildAsset } from '../assets/build.ts';
 import { chargeSpec, deviceSpec, droneSpec, throwableSpec } from '../assets/weaponModels.ts';
 import { extraGadgetSpec } from '../assets/gadgetModels.ts';
 import type { NetGadget } from '../../shared/protocol.ts';
-import type { Soldier, SoldierInput } from './Soldier.ts';
+import { emptyInput, type Soldier, type SoldierInput } from './Soldier.ts';
 import type { World } from './World.ts';
 import type { Panel } from '../world/Destruction.ts';
 import { Stance } from './types.ts';
@@ -626,7 +626,12 @@ export class Gadgets {
     for (const g of [...this.list.values()]) {
       g.t += dt;
       g.cooldown = Math.max(0, g.cooldown - dt);
-      if (g.type === 'drone') continue;
+      if (g.type === 'drone') {
+        // nobody is flying it (the owner stepped out): keep applying gravity so it drops instead of hanging in the air
+        if (!g.data.driven) this.updateDrone(g, dt, emptyInput());
+        g.data.driven = false;
+        continue;
+      }
       if (g.state === 'flying') {
         const grav = (g.data.grav as number) ?? 1;
         g.vel.y -= 9.8 * grav * dt;
@@ -781,6 +786,7 @@ export class Gadgets {
 
   updateDrone(g: Gadget, dt: number, inp: SoldierInput): void {
     if (g.data.destroyed || g.state === 'done') return;
+    g.data.driven = true;
     let yaw = (g.data.yaw as number) + inp.lookDYaw;
     let pitch = THREE.MathUtils.clamp((g.data.pitch as number) + inp.lookDPitch, -0.6, 0.9);
     g.data.yaw = yaw;

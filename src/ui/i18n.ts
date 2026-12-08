@@ -212,6 +212,7 @@ const D: Record<string, Entry> = {
   'hud.dronePrepHelp': { ko: '준비 단계: 드론으로 목표를 찾으세요 · Enter로 건너뛰기', en: 'Prep phase: find the objective with your drone · Enter to skip' },
   'hud.jammed': { ko: '신호 교란됨', en: 'SIGNAL JAMMED' },
   'hud.droneDestroyed': { ko: '드론 파괴됨', en: 'DRONE DESTROYED' },
+  'hud.droneLost': { ko: '드론 파괴됨 · 준비 단계가 끝나면 투입됩니다', en: 'DRONE DESTROYED · you deploy when the preparation phase ends' },
   'hud.cam': { ko: '감시 카메라', en: 'CAMERA' },
   'hud.camHelp': { ko: '다음 카메라 {0} / 클릭 · 핑 {1} · 돌아가기 {2}', en: 'Next camera {0} / click · ping {1} · back {2}' },
   'hud.camDestroyed': { ko: '카메라 신호 없음', en: 'NO SIGNAL' },

@@ -11,7 +11,7 @@ import { buildHouse } from '../../src/map/MapBuilder.ts';
 import { buildOutdoor } from '../../src/map/Outdoor.ts';
 import { decodeHouseDatamap512Headless } from '../../src/map/houseDatamap.ts';
 import { STAIRS } from '../../src/map/houseLayout.ts';
-import type { SoldierInput } from '../../src/game/Soldier.ts';
+import { emptyInput, type SoldierInput } from '../../src/game/Soldier.ts';
 
 const ph = await Physics.create();
 const d = new DestructionSystem(ph);
@@ -111,4 +111,33 @@ test('drone rolls through every vent, both ways', () => {
   assert.ok(vents.length > 0);
   const bad = vents.flatMap((op) => [1, -1].filter((dir) => !through(op, dir)).map((dir) => `${op.label}#${op.id} ${dir > 0 ? '→' : '←'} @${op.center.toArray().map((v) => v.toFixed(2))}`));
   assert.deepEqual(bad, []);
+});
+
+/** the world tick while nobody flies the drone (its owner stepped out) */
+function idle(g: Gadget, secs: number) {
+  for (let t = 0; t < secs; t += 1 / 60) {
+    w.gadgets.update(1 / 60);
+    ph.world.step();
+  }
+  void g;
+}
+
+test('a drone left in mid-air falls to the floor (jump + exit)', () => {
+  const start = new THREE.Vector3(0, 6, 0); // above the yard, clear of the house
+  w.gadgets.clear();
+  const g = w.gadgets.spawnDrone(owner, start);
+  idle(g, 3);
+  assert.ok(g.pos.y < start.y - 1, `still hanging at y ${g.pos.y.toFixed(2)}`);
+  assert.ok(g.data.grounded, 'never touched down');
+});
+
+test('a drone resting on the ground stays put (no sinking through the floor)', () => {
+  w.gadgets.clear();
+  const g = w.gadgets.spawnDrone(owner, new THREE.Vector3(0, 4, 0));
+  for (let i = 0; i < 40; i++) w.gadgets.updateDrone(g, 1 / 60, emptyInput()); // settle onto the floor
+  ph.world.step();
+  const y = g.pos.y;
+  idle(g, 2);
+  assert.ok(Math.abs(g.pos.y - y) < 0.05, `drifted ${(g.pos.y - y).toFixed(3)} m`);
+  assert.ok(g.data.grounded, 'left the ground');
 });
