@@ -141,3 +141,16 @@ test('a drone resting on the ground stays put (no sinking through the floor)', (
   assert.ok(Math.abs(g.pos.y - y) < 0.05, `drifted ${(g.pos.y - y).toFixed(3)} m`);
   assert.ok(g.data.grounded, 'left the ground');
 });
+
+test('a shot drone leaves no wreck behind (mesh, collider, registry)', () => {
+  const fx = { spark() {}, impact() {}, explosion() {}, gas() {}, thermiteSparks() {} };
+  const w2 = new World(ph, d, fx as never, house, scene);
+  w2.gadgets = new Gadgets(w2);
+  const g = w2.gadgets.spawnDrone(owner, new THREE.Vector3(0, 4, 0));
+  assert.ok(g.mesh.parent, 'the drone mesh was never in the scene');
+  w2.gadgets.shootGadget(g.id, 'self');
+  assert.equal(g.mesh.parent, null, 'the wreck mesh is still in the scene');
+  assert.equal(g.collider, null, 'the wreck collider is still there');
+  assert.equal(w2.gadgets.drones.size, 0, 'still registered as a live drone');
+  assert.equal(g.data.destroyed, true);
+});

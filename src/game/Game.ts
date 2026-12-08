@@ -66,9 +66,9 @@ interface AgentSlot {
 export type Quality = 'low' | 'medium' | 'high';
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, vignette: { value: 0.32 }, sat: { value: 0.88 }, contrast: { value: 1.08 }, grain: { value: 0.012 }, time: { value: 0 }, hurt: { value: 0 }, droneFx: { value: 0 }, night: { value: 0 }, blind: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, vignette: { value: 0.32 }, sat: { value: 0.88 }, contrast: { value: 1.08 }, grain: { value: 0.012 }, time: { value: 0 }, hurt: { value: 0 }, droneFx: { value: 0 }, night: { value: 0 }, blind: { value: 0 }, feedDead: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float vignette, sat, contrast, grain, time, hurt, droneFx, night, blind; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float vignette, sat, contrast, grain, time, hurt, droneFx, night, blind, feedDead; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time) * 43758.5453); }
     void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb;
       col = max(col, vec3(0.0));
@@ -86,6 +86,11 @@ const GRADE = {
         col = mix(col, vec3(dot(col, vec3(0.3,0.6,0.1))) * vec3(0.82,1.0,0.86) + s, droneFx * 0.55);
       }
       col = mix(col, vec3(1.0, 0.99, 0.95), blind);
+      if (feedDead > 0.0) {
+        // dead drone: no picture at all, just snow on black
+        float snow = step(0.62, h(vUv * 900.0 + time * 61.0)) * 0.45;
+        col = mix(col, vec3(snow), feedDead);
+      }
       col = max(col + (h(vUv * 800.0) - 0.5) * grain * (0.2 + l), vec3(0.0));
       gl_FragColor = vec4(col, c.a); }`,
 };
@@ -1106,6 +1111,8 @@ export class Game {
     let camSoldier: Soldier | null = p;
     let spectating = '';
     const inDrone = !!(this.drone && this.view === 'drone' && p);
+    // the wreck's camera keeps running but shows nothing: a dead feed is snow on black
+    const feedDead = inDrone && (this.drone!.data.destroyed || this.drone!.state === 'done');
     const inCam = !!(this.view === 'cam' && p);
     if (this.drone) this.drone.mesh.visible = !inDrone;
     if (inDrone) {
@@ -1161,7 +1168,7 @@ export class Game {
     // FX & lighting
     this.lighting.update(dt, this.camera, this.camera.position);
     // the drone's own headlight at night so the feed is never black (spec #9/#22)
-    this.lighting.setDroneLamp(inDrone && this.lighting.tod === 'night', this.camera);
+    this.lighting.setDroneLamp(inDrone && !feedDead && this.lighting.tod === 'night', this.camera);
     this.effects.ambient(this.camera.position, dt);
     this.effects.update(dt);
     // hide own body rig when viewing through someone
@@ -1172,6 +1179,7 @@ export class Game {
     this.grade.uniforms.droneFx.value = inDrone ? 1 : inCam ? 0.75 : 0;
     this.grade.uniforms.night.value = this.lighting.tod === 'night' ? 1 : 0;
     this.grade.uniforms.blind.value = p && p.alive ? THREE.MathUtils.clamp((p.blindUntil - w.time) / 1.5, 0, 1) : 0;
+    this.grade.uniforms.feedDead.value = feedDead ? 1 : 0;
     this.renderer.autoClear = true;
     this.composer.render(dt);
     // view model
