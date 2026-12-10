@@ -72,6 +72,8 @@ export class ViewModel {
   private sleeveMeshes: THREE.Mesh[] = [];
   readonly sun = new THREE.DirectionalLight('#ffffff', 2);
   readonly fill = new THREE.HemisphereLight('#aab8c8', '#3a3128', 0.8);
+  /** cool rim from the opposite side: without it a dark receiver is a flat black silhouette */
+  readonly rim = new THREE.DirectionalLight('#cfe0ff', 1.1);
   private flash: THREE.Mesh;
   private reticle: THREE.Mesh;
   private reticleTex: Record<Exclude<Reticle, 'none'>, THREE.Texture>;
@@ -93,6 +95,8 @@ export class ViewModel {
   constructor() {
     this.scene.add(this.camera, this.sun, this.fill);
     this.sun.position.set(1, 2, 1);
+    this.rim.position.set(-1.1, 0.5, 0.9);
+    this.camera.add(this.rim);
     this.camera.add(this.holder);
     this.handR = this.buildHand(true);
     this.handL = this.buildHand(false);
@@ -132,7 +136,7 @@ export class ViewModel {
     sleeve.box([-0.026, -0.04, 0.02], [0.026, 0.014, 0.12], new THREE.Color('#ffffff'));
     sleeve.box([-0.03, -0.05, 0.12], [0.03, 0.012, 0.36], new THREE.Color('#ffffff'));
     const hand = new THREE.Mesh(b.build(), vcMaterial());
-    const sl = new THREE.Mesh(sleeve.build(), vcMaterial());
+    const sl = new THREE.Mesh(sleeve.build(), vcMaterial({ detail: 'fabric' }));
     // the forearm runs back, DOWN and out toward the elbow — never up into the view (it used to rise toward the
     // camera: the "shoulder" filling the screen when aiming)
     sl.rotation.set(0.6, s * 0.28, 0);
@@ -369,6 +373,8 @@ export class ViewModel {
   setTimeOfDay(day: boolean) {
     this.sun.color.set(day ? '#ffe2b8' : '#9fb4ff');
     this.fill.color.set(day ? '#aab8c8' : '#3a4a6a');
+    this.rim.color.set(day ? '#cfe0ff' : '#5f7ac0');
+    this.rim.intensity = day ? 1.1 : 0.7;
   }
 }
 

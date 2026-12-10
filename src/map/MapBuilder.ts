@@ -780,20 +780,20 @@ export function buildHouse(physics: Physics, destruction: DestructionSystem, sce
     trim.box([pos.x - 0.22, pos.y - 0.04, pos.z - 0.22], [pos.x + 0.22, pos.y + 0.08, pos.z + 0.22], new THREE.Color('#d9d2b8'));
   }
 
-  const statMesh = new THREE.Mesh(stat.build(), vcMaterial());
+  const statMesh = new THREE.Mesh(stat.build(), vcMaterial({ detail: 'plaster' }));
   statMesh.castShadow = true;
   statMesh.receiveShadow = true;
   statMesh.name = 'house_static';
-  const trimMesh = new THREE.Mesh(trim.build(), vcMaterial());
+  const trimMesh = new THREE.Mesh(trim.build(), vcMaterial({ detail: 'wood' }));
   trimMesh.castShadow = true;
   trimMesh.receiveShadow = true;
   trimMesh.name = 'house_trim';
-  const roofMesh = new THREE.Mesh(roof.build(), vcMaterial());
+  const roofMesh = new THREE.Mesh(roof.build(), vcMaterial({ detail: 'asphalt' }));
   roofMesh.castShadow = true;
   roofMesh.receiveShadow = true;
   roofMesh.name = 'house_roof';
   scene.add(roofMesh);
-  const propMesh = new THREE.Mesh(propBatch.build(), vcMaterial());
+  const propMesh = new THREE.Mesh(propBatch.build(), vcMaterial({ detail: 'wood' }));
   propMesh.castShadow = true;
   propMesh.receiveShadow = true;
   propMesh.name = 'house_props';

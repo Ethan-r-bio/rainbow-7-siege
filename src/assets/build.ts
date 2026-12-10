@@ -55,7 +55,7 @@ export function buildBones(spec: AssetSpec): Map<string, THREE.Mesh> {
   }
   const out = new Map<string, THREE.Mesh>();
   for (const [bone, b] of batches) {
-    const mesh = new THREE.Mesh(b.build(), vcMaterial());
+    const mesh = new THREE.Mesh(b.build(), vcMaterial({ detail: spec.category === 'operator' ? 'fabric' : undefined }));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = bone || spec.id;

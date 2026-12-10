@@ -173,7 +173,7 @@ export function buildOutdoor(physics: Physics, scene: THREE.Scene, map: HouseDat
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.computeBoundingSphere();
-    const ground = new THREE.Mesh(g, vcMaterial());
+    const ground = new THREE.Mesh(g, vcMaterial({ detail: 'concrete' }));
     ground.receiveShadow = true;
     ground.name = 'ground';
     scene.add(ground);
@@ -401,7 +401,7 @@ export function buildOutdoor(physics: Physics, scene: THREE.Scene, map: HouseDat
     solid([x - w / 2, g - 0.05, z - dd / 2], [x + w / 2, g + 0.9, z + dd / 2], '#8a7c5c', 'dirt');
   }
 
-  const mesh = new THREE.Mesh(b.build(), vcMaterial());
+  const mesh = new THREE.Mesh(b.build(), vcMaterial({ detail: 'asphalt' }));
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   mesh.name = 'outdoor';

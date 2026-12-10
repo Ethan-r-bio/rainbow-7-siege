@@ -5,10 +5,10 @@ import { PAL, TIER_XRAY, patchInterior, vcMaterial } from '../render/palette.ts'
 
 /** soft walls: drawn just in front of coplanar hard walls (rule 2: polygonOffset −1 / −2) */
 let softMat: THREE.MeshStandardMaterial | null = null;
-const SOFT_WALL_MAT = () => (softMat ??= patchInterior(Object.assign(vcMaterial().clone(), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
+const SOFT_WALL_MAT = () => (softMat ??= patchInterior(Object.assign(vcMaterial().clone(), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 'plaster'));
 /** hatches: in front of the slab around them (rule 3: polygonOffsetFactor −3) */
 let hatchMat: THREE.MeshStandardMaterial | null = null;
-const HATCH_MAT = () => (hatchMat ??= patchInterior(Object.assign(vcMaterial().clone(), { polygonOffset: true, polygonOffsetFactor: -3 })));
+const HATCH_MAT = () => (hatchMat ??= patchInterior(Object.assign(vcMaterial().clone(), { polygonOffset: true, polygonOffsetFactor: -3 }), 'wood'));
 import type { Physics, SurfaceMaterial } from '../core/Physics.ts';
 import { CELL } from '../map/houseLayout.ts';
 

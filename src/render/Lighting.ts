@@ -26,7 +26,13 @@ export class Lighting {
   private skyMat: THREE.ShaderMaterial;
   private t = 0;
   tod: TimeOfDay = 'day';
+  /** sky + sun prefiltered for PBR image-based lighting (refreshed when the time of day changes) */
+  get environment(): THREE.Texture | null { return this.envRT?.texture ?? null; }
   private shaftOpenings: { mesh: THREE.Mesh; opening: Opening }[] = [];
+  private pmrem: THREE.PMREMGenerator;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private envScene = new THREE.Scene();
+  private envDome: THREE.Mesh;
 
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer, private suburb: OutdoorWorld, private lamps: LampDef[], private openings: Opening[]) {
     this.key.castShadow = true;
@@ -55,6 +61,12 @@ uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
     scene.add(this.sky);
+
+    // image-based light: the same sky (gradient + sun disc + ground tone) prefiltered into a
+    // PMREM, so every PBR surface picks up the sky's colour and a real sun highlight
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.envDome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), this.skyMat);
+    this.envScene.add(this.envDome);
 
     this.shaftMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
@@ -90,7 +102,7 @@ uniform vec3 color; uniform float strength; uniform float time; varying float vA
     this.key.target.position.set(0, 0, 0);
     this.hemi.color.set(day ? '#a9c0d6' : '#3a4d7a');
     this.hemi.groundColor.set(day ? '#4a3d2e' : '#15171f');
-    this.hemi.intensity = day ? 1.25 : 0.8;
+    this.hemi.intensity = day ? 0.8 : 0.4;
     INTERIOR.uInteriorAmb.value = day ? 0.5 : 0.85;
     r.toneMappingExposure = day ? 1.05 : 1.75;
     this.scene.fog = day ? new THREE.FogExp2('#c7c0b1', 0.0085) : new THREE.FogExp2('#0d1320', 0.012);
@@ -133,6 +145,12 @@ uniform vec3 color; uniform float strength; uniform float time; varying float vA
       }
     }
     this.buildShafts(sunDir, day);
+    // sky + sun baked into an environment map (cheap: one cube render per time-of-day change)
+    const rt = this.pmrem.fromScene(this.envScene, 0.04, 0.1, 200);
+    this.scene.environment = rt.texture;
+    this.scene.environmentIntensity = day ? 0.25 : 0.3;
+    this.envRT?.dispose();
+    this.envRT = rt;
   }
 
   private addPractical(s: StreetLight) {

@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Physics, G_WORLD } from '../core/Physics.ts';
 import { preloadGlbAssets, glbStats } from '../assets/library.ts';
@@ -13,6 +14,7 @@ import { Audio } from '../core/Audio.ts';
 import { DestructionSystem } from '../world/Destruction.ts';
 import { Effects } from '../render/Effects.ts';
 import { Lighting } from '../render/Lighting.ts';
+import { DETAIL_LEVEL } from '../render/palette.ts';
 import { ViewModel } from '../render/ViewModel.ts';
 import { Rig } from '../render/Rig.ts';
 import { buildHouse, locationName, type HouseWorld } from '../map/MapBuilder.ts';
@@ -103,6 +105,7 @@ export class Game {
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
   private grade!: ShaderPass;
+  private gtao!: GTAOPass;
   physics!: Physics;
   destruction!: DestructionSystem;
   effects!: Effects;
@@ -215,6 +218,12 @@ export class Game {
   private setupComposer() {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // ground contact: screen-space AO so corners, railings and props stop floating on a flat wall
+    this.gtao = new GTAOPass(this.scene, this.camera, 1, 1);
+    this.gtao.updateGtaoMaterial({ radius: 0.3, samples: 8, distanceExponent: 1.4 });
+    this.gtao.blendIntensity = 0.55;
+    this.gtao.output = GTAOPass.OUTPUT.Default;
+    this.composer.addPass(this.gtao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.6, 0.86);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GRADE);
@@ -225,6 +234,8 @@ export class Game {
   setQuality(q: Quality) {
     this.quality = q;
     this.bloom.enabled = q === 'high';
+    this.gtao.enabled = q === 'high';
+    DETAIL_LEVEL.value = q === 'low' ? 0 : 1;
     this.renderer.shadowMap.enabled = q !== 'low';
     this.lighting.key.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
     this.lighting.key.shadow.map?.dispose();
@@ -428,12 +439,13 @@ export class Game {
     const s = new Soldier(this.world, { id, name, side, operator, kind, pos, yaw });
     this.world.soldiers.set(id, s);
     this.world.actors.set(id, s);
-    if (kind !== 'local') {
-      const color = side === 'terrorist' ? '#ff6b5a' : side === this.player?.side ? '#7fd0ff' : '#ff6b5a';
-      const rig = new Rig(operator, s.weaponId, kind === 'bot' ? undefined : name, color);
-      this.scene.add(rig.root);
-      this.rigs.set(id, rig);
-    }
+    const stale = this.rigs.get(id);
+    if (stale) { this.scene.remove(stale.root); stale.dispose(); }
+    // the local body exists too: it is what you see on your own drone, and as your corpse (hidden in first person)
+    const color = side === 'terrorist' ? '#ff6b5a' : side === this.player?.side ? '#7fd0ff' : '#ff6b5a';
+    const rig = new Rig(operator, s.weaponId, kind === 'agent' ? name : undefined, color);
+    this.scene.add(rig.root);
+    this.rigs.set(id, rig);
     return s;
   }
 
@@ -883,6 +895,9 @@ export class Game {
   private applyTod(tod: TimeOfDay, seed: number) {
     this.lighting.apply(tod, seed);
     this.vm.setTimeOfDay(tod === 'day');
+    // the weapon/hands scene is lit by the same sky, so metal and gloves stop reading as black
+    this.vm.scene.environment = this.lighting.environment;
+    this.vm.scene.environmentIntensity = tod === 'day' ? 0.6 : 0.4;
     // night: tight bloom so lamp glows don't smear an orange haze across the frame
     this.bloom.strength = tod === 'day' ? 0.3 : 0.32;
     this.bloom.radius = tod === 'day' ? 0.5 : 0.25;
