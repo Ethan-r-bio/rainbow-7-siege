@@ -14,19 +14,33 @@ const JOIN_TIMEOUT_MS = 20000;
 /**
  * TURN configuration from build-time env vars (injected by Vite).
  *
- * The serverless build is published by .github/workflows/pages.yml; that workflow
- * must set VITE_TURN_URLS / VITE_TURN_USERNAME / VITE_TURN_PASSWORD (a repo with no
- * GitHub secrets, and no local .env, silently produces a STUN-only build that
- * cannot traverse strict NATs: two peers behind such networks exchange SDP, gather
- * no shared candidates and then disconnect).
+ * Only the manual `VITE_TRYSTERO=1` build uses this. CI no longer publishes that
+ * build — it needed a third-party signaling host and a reachable TURN server, both
+ * of which a school filter blocks, so the deployed site is the WebSocket one.
+ * If this build is made anyway, set VITE_TURN_URLS / VITE_TURN_USERNAME /
+ * VITE_TURN_PASSWORD: a build without them silently produces STUN-only output that
+ * cannot traverse strict NATs (two peers exchange SDP, gather no shared candidates
+ * and disconnect).
  *
- * See docs/MULTIPLAYER.md for the values and where to get them.
+ * See docs/MULTIPLAYER.md for the values and where to get them, and
+ * tools/tests/turn-probe.mjs to prove the compiled config actually allocates.
  */
 // import.meta.env exists in Vite (browser/build) but not in Node.js test runner
 // Use type assertion to satisfy TypeScript for custom VITE_* vars
 const env = (typeof import.meta !== 'undefined' && import.meta.env) as
-  | { VITE_TURN_URLS?: string; VITE_TURN_USERNAME?: string; VITE_TURN_PASSWORD?: string }
+  | { VITE_TURN_URLS?: string; VITE_TURN_USERNAME?: string; VITE_TURN_PASSWORD?: string; VITE_RELAY_URLS?: string }
   | undefined;
+
+/**
+ * Signalling relays, pinned at build time.
+ *
+ * Trystero's default pool is shuffled with a seed derived from `appId`, so every
+ * tab lands on the same 5 relays — the school does not need to block many, only
+ * those 5. Pin the ones that open there instead of hoping the default set works.
+ * Redundancy = list length, so nothing is silently dropped.
+ */
+const RELAY_URLS = (env?.VITE_RELAY_URLS?.split(',') ?? []).map((s) => s.trim()).filter(Boolean);
+const relayConfig = RELAY_URLS.length ? { urls: RELAY_URLS, redundancy: RELAY_URLS.length } : undefined;
 
 const TURN_URLS = (env?.VITE_TURN_URLS?.split(',') ?? []).map((s) => s.trim()).filter(Boolean);
 const TURN_USERNAME = env?.VITE_TURN_USERNAME;
@@ -53,7 +67,7 @@ const turnSummary = () => ({
 export const turnStatus = () => turnSummary();
 
 /**
- * Serverless transport for a static build (GitHub Pages).
+ * Serverless transport for a static build (retired; built only with VITE_TRYSTERO=1).
  *
  * Peers find each other over Trystero's public signaling relays and then talk
  * over direct WebRTC channels. The room creator's tab hosts the same RoomLogic
@@ -87,6 +101,7 @@ export class TrysteroTransport implements Transport {
     this.room = room ?? joinRoom(
       {
         appId: APP_ID,
+        relayConfig,
         turnConfig
       },
       code

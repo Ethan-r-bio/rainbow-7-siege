@@ -36,6 +36,11 @@ jobs:
         run: npm run build
         env:
           VITE_TRYSTERO: '1'
+          # Comma-separated wss:// signalling relays that open on the target network.
+          # Empty = Trystero's default pool, which is shuffled with a seed derived from
+          # appId — so every player lands on the same five, and one blocked host kills
+          # discovery for everybody. See docs/relay-probe.js.
+          VITE_RELAY_URLS: ${{ vars.VITE_RELAY_URLS }}
           VITE_TURN_URLS: ${{ secrets.VITE_TURN_URLS || vars.VITE_TURN_URLS }}
           VITE_TURN_USERNAME: ${{ secrets.VITE_TURN_USERNAME || vars.VITE_TURN_USERNAME }}
           VITE_TURN_PASSWORD: ${{ secrets.VITE_TURN_PASSWORD || vars.VITE_TURN_PASSWORD }}

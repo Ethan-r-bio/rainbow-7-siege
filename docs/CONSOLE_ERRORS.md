@@ -1,4 +1,10 @@
-# Reading the console on the deployed (GitHub Pages) build
+# Reading the console on the retired GitHub Pages build
+
+> Historical record. The screenshots analysed here came from the Trystero build on
+> `ethan-r-bio.github.io`, which CI no longer publishes: school wifi needed a first-party
+> WebSocket room instead (see `docs/MULTIPLAYER.md`, "Making it work at school"). The
+> TURN failure described in §3 is also why the `VITE_TURN_*` credential had to be rotated.
+> Keep this file for what each line means if that build is ever run again.
 
 The screenshots behind this file are from `ethan-r-bio.github.io/rainbow-7-siege/`, i.e. the
 **Trystero build** (`VITE_TRYSTERO=1`, see `src/net/TrysteroTransport.ts`), with ~174 errors in

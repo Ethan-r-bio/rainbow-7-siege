@@ -255,33 +255,23 @@ Manual deploy: `npx wrangler login && npm run deploy`.
 
 ---
 
-## 🌐 P2P multiplayer on GitHub Pages
+## 🌐 School and restricted networks
 
-The GitHub Pages build ([`pages.yml`](.github/workflows/pages.yml)) is serverless: peers find each
-other over public relays and talk directly over WebRTC, and **a player's tab hosts the room**.
-That means no room server at all — and that connections can fail on networks that block direct
-peer-to-peer UDP: strict NATs, and school/corporate networks in particular.
+School and corporate wifi blocks the direct peer-to-peer UDP a P2P build needs, so the
+**Cloudflare build above is the multiplayer deployment**: lobby state, events and 20 Hz snapshots
+ride one WSS connection to `/api/room/<code>`, and no TURN server is involved. Two players on
+the same filtered network can see each other and play.
 
-The fix is a **TURN relay**, which Trystero does not ship by default (free TURN costs money).
-This repo reads it from build-time variables:
-
-| Secret | Example |
-|---|---|
-| `VITE_TURN_URLS` | `turn:relay.metered.ca:80,turns:relay.metered.ca:443?transport=tcp` |
-| `VITE_TURN_USERNAME` | username from your provider's dashboard |
-| `VITE_TURN_PASSWORD` | credential from your provider's dashboard |
-
-Add them under Settings → Secrets and variables → Actions — the **Secrets** tab, since Variables
-get echoed in build logs. (The workflow accepts either location.) Never commit them; anything
-inlined into a static bundle is public. For local dev use `.env` (see `.env.example`).
-[Free TURN tiers →](https://www.metered.ca/stun-turn) · mix UDP and TCP/TLS ports, since a UDP-only
-relay cannot help a network that blocks UDP.
+The older Trystero/WebRTC transport still compiles with `VITE_TRYSTERO=1`
+(`src/net/TrysteroTransport.ts`, and `VITE_TURN_*` build-time variables), but CI no longer
+publishes it: it needs a third-party signaling host *and* a reachable TURN server, which is
+precisely what a school filter blocks. See `docs/MULTIPLAYER.md` for the STUN/TURN model.
 
 If a match breaks, the console prints the whole diagnosis:
 
 ```js
 // with a room open
-window.r6net()   // turn config (as compiled in), relay reachability, per-peer ICE state
+window.r6net()   // transport, turn config, relay reachability, per-peer ICE state
 ```
 
 **[→ `docs/MULTIPLAYER.md`: transports, the STUN/TURN model, and how to read the diagnostics](docs/MULTIPLAYER.md)**

@@ -1,16 +1,18 @@
 # Multiplayer: how it connects, and what breaks on school networks
 
-The repo ships three ways to play together. `npm run build` + `.github/workflows/pages.yml`
-pick which one the deployed site uses.
+The repo ships three transports. Only one of them is published: `.github/workflows/deploy.yml`
+builds the client **without** `VITE_TRYSTERO`, so the deployed site always uses the Cloudflare
+WebSocket room server.
 
-| Build | Transport | Who runs the room | Needs a server? |
+| Build | Transport | Who runs the room | Published? |
 |---|---|---|---|
-| Cloudflare Pages (`deploy.yml`) | WebSocket to the Durable Object + WebRTC DataChannel mesh | the Worker/Durable Object | yes (Worker + Pages Function) |
-| GitHub Pages (`pages.yml`) | Trystero P2P mesh, host tab runs the room | **a player's browser tab** | no |
+| Cloudflare Pages (`deploy.yml`) | WebSocket to the Durable Object + WebRTC DataChannel fast path | the Worker/Durable Object | **yes** |
+| GitHub Pages (`VITE_TRYSTERO=1`) | Trystero P2P mesh, host tab runs the room | **a player's browser tab** | no — retired, cannot connect when both players share a filtered network |
 | `dev` / QA (`VITE_QA=1`) | `LocalTransport` (BroadcastChannel between tabs) | the first tab | no |
 
-The GitHub Pages build is the one that runs anywhere with no infra, and it is the one
-that fails on restricted networks, because it is pure peer-to-peer.
+The Trystero transport is still in `src/net/TrysteroTransport.ts` and still compiles with
+`VITE_TRYSTERO=1`; the sections below on signaling relays and TURN are kept because they explain
+the failures it produced and because that build remains a manual option.
 
 ---
 
@@ -68,13 +70,38 @@ secret — it is the school filter refusing that host. Probe before re-issuing
 credentials; the probe separates "dead credential" from "blocked host" in 20 seconds.
 
 The same filter explains the asymmetric report where school↔school fails but
-school↔home works. Trystero leases **5 of 30** public nostr relays at random per tab,
-so a device that can only reach a couple of them may end up with a set that does not
-overlap its peer's — no shared relay, no discovery, empty lobby, host sees nobody.
-A home peer reaches all 30 and bridges the two school devices, which is why adding a
-home machine "fixes" it. Both halves are one root cause: *depending on third-party
-hosts the filter may block*. The structural fix is a first-party WebSocket room
-(the Cloudflare build), not more TURN.
+school↔home works. Trystero leases **5 of 30** public nostr relays per tab, and in
+0.27 that selection is *not* random per tab: `getRelays` shuffles the default pool
+with a seed derived from `appId` (`@trystero-p2p/nostr` → `shuffle(defaults,
+strToNum(appId))`), so every player lands on the same 5. The filter therefore does
+not need to block the pool, only those 5 — and then neither school tab can discover
+anything: empty lobby, host sees nobody. A home peer has the same 5 but can reach
+them, which is why adding a home machine "fixes" it. Both halves are one root cause:
+*depending on third-party hosts the filter may block*. The structural fix is a
+first-party WebSocket room (the Cloudflare build), not more TURN.
+
+### Pinning the relays for a network you know (school)
+
+Set `VITE_RELAY_URLS` to relays that actually open there; `relayConfig.redundancy`
+is set to the list length, so none is dropped. Probe all of them from the school
+device first — paste into the console on the deployed page (30 s, no build needed):
+
+```js
+const urls = [ /* add wss:// URLs here, one per line */ ];
+await Promise.all(urls.map(u => new Promise(done => {
+  const w = new WebSocket(u), t = setTimeout(() => { done([u, 'TIMEOUT']); w.close(); }, 6000);
+  w.onopen = () => { clearTimeout(t); done([u, 'OPEN']); w.close(); };
+  w.onerror = () => { clearTimeout(t); done([u, 'BLOCKED']); };
+}))).then(r => console.table(r.map(([url, status]) => ({ url, status }))));
+```
+
+The defaults are listed in `node_modules/@trystero-p2p/nostr/dist/index.mjs`
+(`defaultRelayUrls`). The ready-made probe, including the five that `appId` selects
+for this game, is `docs/relay-probe.js` — paste the whole file into the console.
+Any `OPEN` relay works as a pin. If every relay is `BLOCKED`,
+the nostr strategy is dead on that network and signalling has to move host
+(`@trystero-p2p/mqtt` uses `broker.emqx.io` / `broker.hivemq.com` /
+`test.mosquitto.org`; the swap is the `joinRoom` import) rather than more relays.
 
 ---
 
@@ -105,17 +132,13 @@ free Realtime TURN tier if you prefer its dashboard.
 **Local testing.** Put them in `.env` (git-ignored) and the Vite dev server / a
 local `npm run build` will pick them up.
 
-**Deploying.** They must be set as GitHub Actions **secrets or variables** under
-Settings → Secrets and variables → Actions, so `pages.yml` can pass them into the
-build. The workflow accepts either (`secrets.X || vars.X`), but use the **Secrets**
-tab: GitHub masks secrets in logs and prints repository variables in full.
-
-A note on *where* you look for them, because it matters: if the value is set as a
-Variable while the workflow reads `secrets.X`, the expression is empty and the build
-still **succeeds** — it just silently produces the STUN-only bundle this whole
-document is about. That exact silent failure is how the outage this repo already
-lived through happened. `pages.yml` now refuses to deploy a main-branch build that
-has no `VITE_TURN_URLS`, and says why.
+**Deploying.** Only relevant to manual `VITE_TRYSTERO=1` builds now: put them in `.env`
+(git-ignored) or in CI secrets, and never in a repository variable — GitHub echoes
+variables in build logs, and the value ends up readable in the published bundle either
+way (see below). A value in the wrong place makes the build silently STUN-only instead
+of failing, which is how the original school outage happened. CI no longer publishes
+this build, so there is no guard left to catch it: `node tools/tests/turn-probe.mjs`
+proves the config that got compiled in actually works.
 
 `.env.example` documents the variable names; it holds no real values.
 
@@ -225,9 +248,11 @@ with a stateful room server. Only *deploying* needs the PC or a CI runner.
    secret, and add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 5. Push to `main` (or run the "Build · Test · Deploy" workflow manually). It deploys
    `r6s-temu-matchmaker` first, then creates the `r6s-temu` Pages project and uploads
-   `dist`. The URL is printed in the deploy step (`Deployment complete! …`).
-6. Optional: disable the GitHub Pages workflow, so a push does not also republish the
-   P2P build there.
+   `dist`. The URL is printed in the deploy step (`Deployment complete! …`); the
+   `<hash>.<project>.pages.dev` it prints is the alias for **that** deployment and changes
+   on every push — share the production URL (`https://r6s-temu.pages.dev`) instead.
+6. Optional: if a GitHub Pages deployment from the retired P2P build is still live, unpublish
+   it (Settings → Pages) — it is the only place a TURN credential was ever published.
 
 **Free-plan arithmetic worth knowing before a whole afternoon of school play.** Workers
 Free allows 100,000 Durable Object requests and 13,000 GB-s of DO duration per day. The

@@ -60,7 +60,7 @@ export class RoomClient {
   constructor(readonly code: string, private nickname: string, private isAgent: boolean, mode: 'online' | 'local', host = false, url?: string) {
     const base = url || (import.meta.env.VITE_SIGNAL_URL as string | undefined) || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
     this.wsUrl = `${base.replace(/\/$/, '')}/api/room/${encodeURIComponent(code)}`;
-    // serverless build (GitHub Pages): Trystero replaces the WebSocket bus; the room creator's tab hosts RoomLogic
+    // Trystero build (VITE_TRYSTERO=1, retired): it replaces the WebSocket bus, and the room creator's tab hosts RoomLogic
     if (import.meta.env.VITE_TRYSTERO) this.t = new TrysteroTransport(code, host);
     else this.t = mode === 'local' ? new LocalTransport(code) : new WsTransport(this.wsUrl);
     this.wire();
