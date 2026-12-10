@@ -56,6 +56,26 @@ Reading only the first line and hunting for a code bug wastes hours. The app now
 prefixes failures with `ice-failed (turn configured|not configured)` so the two
 cases are distinguishable without going back to Trystero's source.
 
+### What was measured, not guessed (2026-12)
+
+The bundle deployed to GitHub Pages contains exactly one TURN server,
+`turns:global.relay.metered.ca:443?transport=tcp`. Running
+`node tools/tests/turn-probe.mjs --urls "<that url>" --user … --pass …` (it forces
+`iceTransportPolicy: 'relay'`, so a `relay` candidate is the only possible pass)
+**succeeds from an ordinary network**: the credentials are live and TCP/443 works.
+So `peer-connect-failed [ice-failed (turn configured)]` at school is not a stale
+secret — it is the school filter refusing that host. Probe before re-issuing
+credentials; the probe separates "dead credential" from "blocked host" in 20 seconds.
+
+The same filter explains the asymmetric report where school↔school fails but
+school↔home works. Trystero leases **5 of 30** public nostr relays at random per tab,
+so a device that can only reach a couple of them may end up with a set that does not
+overlap its peer's — no shared relay, no discovery, empty lobby, host sees nobody.
+A home peer reaches all 30 and bridges the two school devices, which is why adding a
+home machine "fixes" it. Both halves are one root cause: *depending on third-party
+hosts the filter may block*. The structural fix is a first-party WebSocket room
+(the Cloudflare build), not more TURN.
+
 ---
 
 ## Configuring TURN
@@ -139,6 +159,10 @@ copy(JSON.stringify(window.r6net(), null, 2));
 `issues` is the human-readable diagnosis: TURN missing, TURN incomplete,
 TURN misconfigured for the usual ports, or peers found but never connected.
 
+Console output that is *not* this repo's bug (public nostr relays, extension noise, the
+WebGL sampler mismatch from `Game.setQuality`) is catalogued verbatim in
+`docs/CONSOLE_ERRORS.md` — check that file before diagnosing from a screenshot.
+
 ### Collecting data on a network that is known-bad
 
 At the school, on school wifi, in the browser console:
@@ -166,6 +190,67 @@ Useful readings:
   the host had already left, or the host's tab was backgrounded.
 
 ---
+
+## Making it work at school: run the WebSocket build
+
+If both players are on the filtered network, the P2P build is the wrong tool: it needs
+a third-party signaling host *and* a reachable TURN server, and both are exactly what a
+school filter blocks (see the measured note above). The WebSocket build needs **one**
+outbound connection — `wss://<your-site>/api/room/R6-XXXXXX` — and carries lobby state,
+game events and the 20 Hz snapshot relay over it. No TURN, no relays, no UDP.
+
+```bash
+npx wrangler login
+npx wrangler pages project create r6s-temu --production-branch main   # once, avoids an interactive prompt
+npm run deploy                                                       # build + Durable Object worker + Pages
+```
+
+`npm run deploy` publishes an origin-less build, so the client dials same-origin
+(`RoomClient`, `location.host`) and the Pages Function forwards to the DO named by the
+room code. CI can deploy instead with `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`
+secrets; the workflow skips the deploy with a notice when they are absent.
+
+### One-time setup (either path, then it stays up on its own)
+
+Nothing runs on the developer's machine afterwards — the site is static files on the
+Pages CDN plus the Durable Object on Cloudflare's edge, exactly like GitHub Pages but
+with a stateful room server. Only *deploying* needs the PC or a CI runner.
+
+1. Create a free Cloudflare account and verify the email.
+2. Copy the **Account ID** from Workers & Pages → Account details (right-hand panel).
+3. Create an API token at My Profile → API Tokens → Create Token, with account
+   permissions **Workers Scripts: Edit** and **Cloudflare Pages: Edit**. Copy it once —
+   the dashboard never shows it again.
+4. In the GitHub repo: Settings → Secrets and variables → Actions → New repository
+   secret, and add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+5. Push to `main` (or run the "Build · Test · Deploy" workflow manually). It deploys
+   `r6s-temu-matchmaker` first, then creates the `r6s-temu` Pages project and uploads
+   `dist`. The URL is printed in the deploy step (`Deployment complete! …`).
+6. Optional: disable the GitHub Pages workflow, so a push does not also republish the
+   P2P build there.
+
+**Free-plan arithmetic worth knowing before a whole afternoon of school play.** Workers
+Free allows 100,000 Durable Object requests and 13,000 GB-s of DO duration per day. The
+room DO calls `server.accept()` without the WebSocket Hibernation API, so an open room
+bills duration for the entire time someone is connected (~11,000 GB-s for one room open
+24 h — near the cap), and each client's 20 Hz snapshot relay arrives as WebSocket
+messages (billed at a 20:1 ratio, so sustained two-player play lands in the same order
+of magnitude as the request cap). Fine for matches; a room left connected all day is
+not. Workers Paid ($5/mo) removes the daily cliff. If the numbers ever bite, the fixes
+are hibernation and a lower relay rate — neither is implemented.
+
+Verify in this order, before blaming the school:
+
+```bash
+curl https://<your-site>.pages.dev/api/health
+node tools/tests/ws-probe.mjs --url https://<your-site>.pages.dev   # PASS = host not filtered
+```
+
+Then join from the school devices. Expect `peerPaths()` to say `ws-relay` and the ICE
+warnings to keep appearing: the DataChannel is only an optimisation now. If `ws-probe`
+passes at school the match works; if it fails there while passing at home, the school is
+filtering that hostname too, and the escape hatch is a custom domain on the same Pages
+project rather than more WebRTC config.
 
 ## What is *not* fixed by TURN
 
