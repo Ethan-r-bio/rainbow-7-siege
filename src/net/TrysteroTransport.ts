@@ -264,6 +264,9 @@ export class TrysteroTransport implements Transport {
     // UDP); TURN over TCP/TLS is what gets through a stateful school firewall.
     const isTcp = (u: string) => /^turns:/i.test(u) || /transport=tcp/i.test(u);
     if (TURN_URLS.length && !TURN_URLS.some(isTcp)) issues.push('all TURN urls are UDP — a network that blocks UDP (typical for school/corporate wifi) needs a TURN url with `turns:` or `?transport=tcp`');
+    // A `turn:` url with ?transport=tcp is still plain port 80: a filter that permits
+    // only 443 (and the school one does) cannot allocate from it. `turns:` is the escape.
+    if (TURN_URLS.length && !TURN_URLS.some((u) => /^turns:/i.test(u))) issues.push('no turns: url (TLS on 443) — a network that only allows 443 cannot allocate a relay');
     const open = peers.filter((p) => p.state === 'connected').length;
     if (peers.length && !open) issues.push('peers found but none connected — ICE gathered no shared candidates (strict NAT, or UDP 3478 blocked)');
 

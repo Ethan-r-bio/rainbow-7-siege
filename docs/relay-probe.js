@@ -42,7 +42,9 @@
     'wss://soloco.nl',
     'wss://yabu.me',
     // fallback strategy: if every nostr relay is BLOCKED, these tell you whether
-    // @trystero-p2p/mqtt is worth switching to (different hosts, same probe)
+    // @trystero-p2p/mqtt is worth switching to (different hosts, same probe).
+    // Do NOT put these in VITE_RELAY_URLS — they speak MQTT, not nostr, so the
+    // nostr strategy opens them and they close straight away.
     'mqtt:wss://broker.emqx.io:8084/mqtt',
     'mqtt:wss://broker.hivemq.com:8884/mqtt',
     'mqtt:wss://test.mosquitto.org:8081/mqtt',
@@ -73,7 +75,8 @@
 
   const rows = await Promise.all(targets.map(probe));
   console.table(rows);
-  const open = rows.filter((r) => r.status === 'OPEN').map((r) => r.url);
+  // mqtt rows are not signalling relays for the nostr strategy — never pin them
+  const open = rows.filter((r) => r.status === 'OPEN' && r.protocol === 'nostr').map((r) => r.url);
   console.log(
     open.length
       ? `OPEN relays (paste this as VITE_RELAY_URLS):\n${open.join(',')}`

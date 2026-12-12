@@ -264,6 +264,19 @@ of magnitude as the request cap). Fine for matches; a room left connected all da
 not. Workers Paid ($5/mo) removes the daily cliff. If the numbers ever bite, the fixes
 are hibernation and a lower relay rate — neither is implemented.
 
+### Measured on school wifi, 2026-12-12 (P2P build)
+
+After pinning `VITE_RELAY_URLS` to relays that open there, discovery is fixed: ten
+relays report `ready: true` and both tabs find each other (the log names the peer id
+after SDP exchange). The remaining failure is ICE — `could not connect to peer … after
+exchanging SDP [ice-failed (turn configured)]` — which means no direct path exists
+(school wifi client/AP isolation stops LAN traffic between two devices) and the only
+compiled TURN server was `turn:global.relay.metered.ca:80?transport=tcp`: a UDP-scheme
+URL on port 80, with no `turns:`/443 entry at all. A filter that permits 443 and blocks
+80 therefore guarantees this exact log. Put a `turns:…:443?transport=tcp` URL in
+`VITE_TURN_URLS` and prove the allocation with `docs/turn-probe-console.js` before
+blaming anything else.
+
 Verify in this order, before blaming the school:
 
 ```bash
