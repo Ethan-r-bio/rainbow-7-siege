@@ -98,10 +98,11 @@ await Promise.all(urls.map(u => new Promise(done => {
 The defaults are listed in `node_modules/@trystero-p2p/nostr/dist/index.mjs`
 (`defaultRelayUrls`). The ready-made probe, including the five that `appId` selects
 for this game, is `docs/relay-probe.js` — paste the whole file into the console.
-Any `OPEN` relay works as a pin. If every relay is `BLOCKED`,
-the nostr strategy is dead on that network and signalling has to move host
-(`@trystero-p2p/mqtt` uses `broker.emqx.io` / `broker.hivemq.com` /
-`test.mosquitto.org`; the swap is the `joinRoom` import) rather than more relays.
+Any `OPEN` relay works as a pin. If every relay is `BLOCKED`, the nostr strategy is
+dead on that network: set `VITE_SIGNAL=mqtt` and point `VITE_RELAY_URLS` at the
+`OPEN` `mqtt:wss://` rows (`broker.emqx.io` / `broker.hivemq.com` /
+`test.mosquitto.org`). Both strategies read the same variable, so they must change
+together. That swap needs no code change — the strategy is chosen at build time.
 
 ---
 

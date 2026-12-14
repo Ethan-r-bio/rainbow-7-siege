@@ -1,4 +1,6 @@
-import { joinRoom, getRelaySockets, type MessageAction, type Room } from 'trystero';
+import * as nostr from 'trystero';
+import * as mqtt from '@trystero-p2p/mqtt';
+import type { MessageAction, Room } from 'trystero';
 import type { ActorSnapshot, ClientMessage, FastEvent, ServerMessage } from '../../shared/protocol.ts';
 import { RoomLogic, type RoomIO } from '../../shared/roomLogic.ts';
 import type { NetDiagnostics, Transport } from './Transport.ts';
@@ -28,7 +30,7 @@ const JOIN_TIMEOUT_MS = 20000;
 // import.meta.env exists in Vite (browser/build) but not in Node.js test runner
 // Use type assertion to satisfy TypeScript for custom VITE_* vars
 const env = (typeof import.meta !== 'undefined' && import.meta.env) as
-  | { VITE_TURN_URLS?: string; VITE_TURN_USERNAME?: string; VITE_TURN_PASSWORD?: string; VITE_RELAY_URLS?: string }
+  | { VITE_TURN_URLS?: string; VITE_TURN_USERNAME?: string; VITE_TURN_PASSWORD?: string; VITE_RELAY_URLS?: string; VITE_SIGNAL?: string }
   | undefined;
 
 /**
@@ -40,7 +42,24 @@ const env = (typeof import.meta !== 'undefined' && import.meta.env) as
  * Redundancy = list length, so nothing is silently dropped.
  */
 const RELAY_URLS = (env?.VITE_RELAY_URLS?.split(',') ?? []).map((s) => s.trim()).filter(Boolean);
-const relayConfig = RELAY_URLS.length ? { urls: RELAY_URLS, redundancy: RELAY_URLS.length } : undefined;
+
+/**
+ * Signalling strategy: `nostr` (default, public relay pool) or `mqtt` (a few brokers).
+ * Both read the same `relayConfig`, so `VITE_RELAY_URLS` changes meaning with it.
+ * The import is static, so the choice is fixed at build time — except `?signal=mqtt`,
+ * which lets one deployed build try the other host without a rebuild (a school visit
+ * costs more than a query parameter).
+ */
+const urlSignal = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('signal') : null;
+const useMqtt = env?.VITE_SIGNAL === 'mqtt' || urlSignal === 'mqtt';
+/** a nostr pin list sent to MQTT brokers is meaningless, so the URL override drops it */
+const relayConfig = RELAY_URLS.length && !(urlSignal === 'mqtt' && env?.VITE_SIGNAL !== 'mqtt')
+  ? { urls: RELAY_URLS, redundancy: RELAY_URLS.length }
+  : undefined;
+
+const signal = (useMqtt ? mqtt : nostr) as unknown as typeof nostr;
+const joinRoom = signal.joinRoom;
+const getRelaySockets = signal.getRelaySockets;
 
 const TURN_URLS = (env?.VITE_TURN_URLS?.split(',') ?? []).map((s) => s.trim()).filter(Boolean);
 const TURN_USERNAME = env?.VITE_TURN_USERNAME;

@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "@trystero-p2p/mqtt": "^0.27.0",
     "three": "^0.186.1",
     "trystero": "^0.27.0"
   },
